@@ -1,0 +1,14 @@
+// Static operating limits for a ~1 MW, 1500 rpm diesel genset.
+// Edit and reload the log in the app to apply new limits; no recompile needed.
+{
+  "Rpm":             { "warningLow": 1440, "criticalLow": 1400, "warningHigh": 1560, "criticalHigh": 1600 },
+  // Load limits are only used by the troubleshooting rules ("high load"), never as alarms.
+  "LoadPercent":     { "warningHigh": 90, "criticalHigh": 110 },
+  "CoolantTempC":    { "warningHigh": 95, "criticalHigh": 102 },
+  "OilPressureBar":  { "warningLow": 3.0, "criticalLow": 2.0 },
+  "OilTempC":        { "warningHigh": 108, "criticalHigh": 118 },
+  "ExhaustGasTempC": { "warningHigh": 620, "criticalHigh": 680 },
+  // ISO 10816-style zone boundaries for large machines on rigid foundations.
+  "VibrationMmS":    { "warningHigh": 7.1, "criticalHigh": 11.2 },
+  "FuelRateLph":     { "warningHigh": 260, "criticalHigh": 290 }
+}

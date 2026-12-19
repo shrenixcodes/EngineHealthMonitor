@@ -29,3 +29,25 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
 - Base operating point is a 1500 rpm (50 Hz) genset with a daily load cycle; temperatures
   follow load through a ~30 min first-order thermal lag, and oil pressure falls as oil
   temperature rises.
+
+## Detection and evaluation
+
+- **Static limits live in `rules/sensor-limits.json`**, next to the troubleshooting rules, so
+  all behaviour that can be tuned without recompiling sits in one folder. Values are for a
+  ~1 MW, 1500 rpm genset; vibration bands follow ISO 10816-style zone boundaries.
+- **Detection runs on six health channels** (coolant, oil pressure, oil temperature, EGT,
+  vibration, fuel rate). Rpm and load are operating conditions; they are charted and used by
+  the rules but never raise alarms themselves.
+- **Severity mapping.** Rolling z-score: |z| > 3 is Info, |z| ≥ 6 is Warning. ML.NET IID spike:
+  an alert is Info, an alert with p ≤ 1e-4 is Warning. Static limits give Warning/Critical
+  directly. When several detectors flag the same minute they are merged into one anomaly
+  with the highest severity and a combined detector name such as `Limits+ZScore`.
+- **Evaluation counts alarms (Warning and above), not Info.** At 3σ on six noisy channels,
+  Info flags fire on roughly 5% of healthy minutes by chance, which would make every fault
+  look "detected" within minutes. Using Warning+ keeps the false-positive rate meaningful
+  (about 0.01% of healthy minutes on the default fleet).
+- **A fault episode is detected** only by an alarm on a sensor that fault physically affects
+  (e.g. oil pressure or oil temperature for oil pump wear), raised while the episode is
+  running. Sensor glitches accept any channel, within ±1 minute of the glitch.
+- **False-positive rate** is per engine-minute: healthy minutes with at least one alarm,
+  divided by all healthy minutes.
