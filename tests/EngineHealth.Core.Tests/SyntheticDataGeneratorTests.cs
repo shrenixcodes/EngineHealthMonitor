@@ -106,4 +106,26 @@ public class SyntheticDataGeneratorTests
         AssertRejected("whole minute", new FaultInjection("GEN-01", FaultType.CoolantLeak, start.AddDays(2)));
         AssertRejected("unknown engine", new FaultInjection("GEN-03", FaultType.CoolantLeak, start.AddHours(5)));
     }
+
+    [Fact]
+    public void Stream_WritesSameCsvAsGenerate()
+    {
+        var generated = new StringWriter();
+        SensorCsv.Write(generated, SyntheticDataGenerator.Generate(Small).Readings);
+
+        var stream = SyntheticDataGenerator.Stream(Small);
+        var streamed = new StringWriter();
+        SensorCsv.Write(streamed, stream.Readings);
+
+        Assert.Equal(generated.ToString(), streamed.ToString());
+        Assert.Equal(SyntheticDataGenerator.Generate(Small).Faults, stream.Faults);
+    }
+
+    [Fact]
+    public void Stream_CanBeEnumeratedTwice()
+    {
+        var stream = SyntheticDataGenerator.Stream(Small with { EngineCount = 1, Days = 1 });
+
+        Assert.Equal(stream.Readings.Take(50), stream.Readings.Take(50));
+    }
 }

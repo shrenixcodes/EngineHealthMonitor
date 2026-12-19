@@ -24,6 +24,9 @@ public sealed record FaultInjection(string EngineId, FaultType Type, DateTime On
 
 public sealed record GeneratedData(IReadOnlyList<SensorReading> Readings, IReadOnlyList<FaultInjection> Faults);
 
+/// <summary>The fault plan plus a lazy, re-enumerable sequence of readings.</summary>
+public sealed record GeneratorStream(IReadOnlyList<FaultInjection> Faults, IEnumerable<SensorReading> Readings);
+
 /// <summary>
 /// Produces minute-by-minute genset logs with a daily load cycle, load-correlated sensors,
 /// and realistic fault signatures. Same options + seed → identical output.
@@ -37,6 +40,18 @@ public static class SyntheticDataGenerator
 
     public static GeneratedData Generate(GeneratorOptions options)
     {
+        var stream = Stream(options);
+        var readings = new List<SensorReading>(options.Days * 24 * 60 * options.EngineCount);
+        readings.AddRange(stream.Readings);
+        return new GeneratedData(readings, stream.Faults);
+    }
+
+    /// <summary>
+    /// Same data as <see cref="Generate"/>, produced lazily one reading at a time so a large fleet
+    /// can be written straight to CSV without holding it in memory. Enumerate <c>Readings</c> as often as needed.
+    /// </summary>
+    public static GeneratorStream Stream(GeneratorOptions options)
+    {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.EngineCount, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Days, 1);
 
@@ -46,17 +61,21 @@ public static class SyntheticDataGenerator
             ValidateFaults(options, faults);
         }
 
-        var minutes = options.Days * 24 * 60;
-        var readings = new List<SensorReading>(minutes * options.EngineCount);
+        return new GeneratorStream(faults, StreamReadings(options, faults));
+    }
 
+    private static IEnumerable<SensorReading> StreamReadings(GeneratorOptions options, IReadOnlyList<FaultInjection> faults)
+    {
+        var minutes = options.Days * 24 * 60;
         for (var e = 0; e < options.EngineCount; e++)
         {
             var engineId = EngineIdFor(e);
             var engineFaults = faults.Where(f => f.EngineId == engineId).ToList();
-            readings.AddRange(GenerateEngine(engineId, options.Seed * 1_000 + e, options.Start, minutes, engineFaults));
+            foreach (var reading in GenerateEngine(engineId, options.Seed * 1_000 + e, options.Start, minutes, engineFaults))
+            {
+                yield return reading;
+            }
         }
-
-        return new GeneratedData(readings, faults);
     }
 
     private static List<FaultInjection> PlanFaults(GeneratorOptions options)
