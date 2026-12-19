@@ -1,3 +1,4 @@
+using System.Globalization;
 using EngineHealth.Core.Data;
 using EngineHealth.Core.Models;
 
@@ -26,6 +27,27 @@ public class SensorCsvTests
             Assert.Equal(original[i].CoolantTempC, parsed[i].CoolantTempC, 0.01);
             Assert.Equal(original[i].OilPressureBar, parsed[i].OilPressureBar, 0.001);
             Assert.Equal(original[i].ExhaustGasTempC, parsed[i].ExhaustGasTempC, 0.1);
+        }
+    }
+
+    [Fact]
+    public void RoundTrip_IsUnaffectedByCommaDecimalCulture()
+    {
+        var original = SyntheticDataGenerator.Generate(new GeneratorOptions { EngineCount = 1, Days = 1, Seed = 7 }).Readings.Take(10).ToList();
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            var buffer = new StringWriter(CultureInfo.InvariantCulture);
+            SensorCsv.Write(buffer, original);
+
+            Assert.DoesNotContain(";", buffer.ToString());
+            var parsed = SensorCsv.Read(new StringReader(buffer.ToString()));
+            Assert.Equal(original[3].CoolantTempC, parsed[3].CoolantTempC, 0.01);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
         }
     }
 

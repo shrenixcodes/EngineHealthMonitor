@@ -21,14 +21,16 @@ public static class SensorCsv
         "OilTempC", "ExhaustGasTempC", "VibrationMmS", "FuelRateLph", "FaultLabel",
     ];
 
+    // Files must read the same on every machine, whatever the user's regional settings.
     private static readonly CsvReaderOptions ReaderOptions = new()
     {
         Separator = ',',
         TrackLineNumbers = true,
         MissingField = CsvMissingFieldHandling.ReturnEmpty,
+        FormatProvider = CultureInfo.InvariantCulture,
     };
 
-    private static readonly CsvWriterOptions WriterOptions = new() { Separator = ',' };
+    private static readonly CsvWriterOptions WriterOptions = new() { Separator = ',', FormatProvider = CultureInfo.InvariantCulture };
 
     public static IReadOnlyList<SensorReading> Read(string path)
     {
