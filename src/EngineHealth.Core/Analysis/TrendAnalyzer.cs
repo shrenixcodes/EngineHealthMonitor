@@ -80,6 +80,12 @@ public static class TrendAnalyzer
             return null;
         }
 
+        // Load that simply ramps with time cannot be told apart from a time trend; the fit is ill-conditioned.
+        if (compensateLoad && sll >= 1e-9 && 1 - sxl * sxl / (sxx * sll) < 0.05)
+        {
+            return null;
+        }
+
         double slope, loadCoefficient, rSquared;
         var det = sxx * sll - sxl * sxl;
         if (!compensateLoad || sll < 1e-9 || det <= 1e-9 * sxx * sll)

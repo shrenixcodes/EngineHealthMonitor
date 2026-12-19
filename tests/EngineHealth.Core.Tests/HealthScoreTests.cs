@@ -101,4 +101,14 @@ public class HealthScoreTests
     {
         Assert.Equal(0, HealthScoreCalculator.LimitPenalty(SensorLimit.None, 1e6));
     }
+
+    [Fact]
+    public void LimitPenalty_DegenerateBand_AtCriticalIsFullPenalty()
+    {
+        var limit = new SensorLimit(null, null, 100, 90);
+
+        Assert.Equal(50, HealthScoreCalculator.LimitPenalty(limit, 95), 6);
+        Assert.Equal(50, HealthScoreCalculator.LimitPenalty(limit, 100), 6);
+        Assert.Equal(0, HealthScoreCalculator.LimitPenalty(limit, 80), 6);
+    }
 }
