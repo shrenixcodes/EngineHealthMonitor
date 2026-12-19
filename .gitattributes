@@ -1,0 +1,4 @@
+* text=auto
+
+# Generated sample logs: keep them out of diffs and language stats.
+data/*.csv text eol=lf -diff linguist-generated

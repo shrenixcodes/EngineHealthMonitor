@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>EngineHealth.App</RootNamespace>
+    <AssemblyName>EngineHealthMonitor</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- ScottPlot.WinForms pulls in OpenTK/SkiaSharp WinForms packages that only ship
+         .NET Framework builds; they work on net8.0-windows, so silence the compat warning. -->
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ScottPlot.WinForms" Version="5.1.59" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EngineHealth.Core\EngineHealth.Core.csproj" />
+  </ItemGroup>
+
+</Project>
