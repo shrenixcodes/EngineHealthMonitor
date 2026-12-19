@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # needed to create the GitHub Release and upload assets
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Test
+        run: dotnet test EngineHealthMonitor.sln -c Release
+
+      - name: Publish single-file exe
+        run: dotnet publish src/EngineHealth.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item publish/EngineHealthMonitor.exe dist/
+          # Zip with the editable rules folder and the sample logs for a ready-to-run download.
+          New-Item -ItemType Directory -Force package/data | Out-Null
+          Copy-Item publish/EngineHealthMonitor.exe, README.md package/
+          Copy-Item -Recurse publish/rules package/rules
+          Copy-Item data/*.csv package/data/
+          Compress-Archive -Path package/* -DestinationPath "dist/EngineHealthMonitor-$env:GITHUB_REF_NAME-win-x64.zip"
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/*).FullName --title "EngineHealthMonitor $env:GITHUB_REF_NAME" --generate-notes

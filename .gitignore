@@ -489,3 +489,6 @@ publish/
 
 # The macOS "*.app" rule above also matches this project folder on case-insensitive file systems.
 !src/EngineHealth.App/
+
+# The desktop publish profile holds no credentials (unlike web deploy profiles), so track it.
+!src/EngineHealth.App/Properties/PublishProfiles/win-x64.pubxml
