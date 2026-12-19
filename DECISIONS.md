@@ -51,3 +51,36 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
   running. Sensor glitches accept any channel, within ±1 minute of the glitch.
 - **False-positive rate** is per engine-minute: healthy minutes with at least one alarm,
   divided by all healthy minutes.
+
+## Trends, prediction and health
+
+- **Trends are load-compensated.** A genset's temperatures follow its daily load cycle, and a
+  straight line through 24 h of a daily cycle can reach R² ≈ 0.6 with no fault at all. The
+  trend model is `value = a + b·time + c·load`, fitted on 30-minute bucket medians (which
+  also ignore single-sample glitches). The reported R² is the share of the variation *left
+  after load* that the time trend explains. A healthy engine stays well below 0.5.
+- **Projection uses the worst load of the last 24 h.** The time-to-critical is computed at
+  the observed min or max load, whichever is closer to the limit, because the engine will
+  see that load again within a day.
+- **Predictions are dropped** when R² < 0.5, when the trend moves away from the only limit,
+  or when the crossing is more than 30 days out. High confidence means R² ≥ 0.8.
+- **Health score has a trend term.** Besides recent anomalies and the current distance to
+  limits, the soonest reliable prediction costs up to 30 points (fading to 0 at a week).
+  Without it, an engine 36 h from a bearing limit still scored "Good".
+
+## Troubleshooting rules
+
+- **Two directions were added** to the brief's high/low/rising/falling/spike:
+  `normal` (inside the warning limits, needed for "rising at normal load") and
+  `isolatedSpike` (the sensor-glitch case). `spike` means 3 or more statistical alarms in
+  the last 24 h.
+- **`sensor: "any"`** makes a condition match whichever monitored sensor satisfies it.
+- **An isolated spike** must be a Warning+ alarm from a statistical detector, stand at least
+  20% off the median of its 5+5 neighbouring samples while those neighbours stay within 10%
+  of it, have no other alarm on the same sensor within ±6 h, and no alarm on any other sensor
+  within ±5 min. The wide same-sensor window stops intermittent injector or bearing spikes
+  from being mistaken for wiring faults.
+- **Time windows.** Trends, high/low and repeated spikes use the last 24 h. Isolated spikes
+  are searched across the whole log, since a glitch days ago still warrants a wiring check.
+- **Load limits** (90% warning) exist only so rules can say "high load" or "normal load".
+  Load itself never raises alarms.

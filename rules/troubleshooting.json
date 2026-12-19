@@ -1,0 +1,181 @@
+// Guided troubleshooting rules. A rule matches when ALL of its conditions hold.
+// sensor:    any Sensor name (CoolantTempC, OilPressureBar, ...) or "any" for every monitored sensor
+// direction: high | low | normal (vs. warning limits, last 30 min)
+//            rising | falling (load-compensated trend over the last 24 h, R² >= 0.5)
+//            spike (3+ statistical alarms in the last 24 h) | isolatedSpike (lone alarm, quiet neighbours)
+// Edit this file and reload the log in the app; no recompile needed.
+{
+  "rules": [
+    {
+      "id": "COOL-01",
+      "title": "Coolant temperature climbing at normal load",
+      "conditions": [
+        { "sensor": "CoolantTempC", "direction": "rising" },
+        { "sensor": "LoadPercent", "direction": "normal" }
+      ],
+      "likelyCause": "Coolant loss (leak) or thermostat sticking closed",
+      "checks": [
+        "Check coolant level in the expansion tank (engine cold)",
+        "Inspect hoses, clamps and gaskets for leaks or dried coolant residue",
+        "Check the water pump weep hole and seal",
+        "Test thermostat opening temperature",
+        "Inspect radiator core and fins for blockage"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "COOL-02",
+      "title": "High coolant temperature under high load",
+      "conditions": [
+        { "sensor": "CoolantTempC", "direction": "high" },
+        { "sensor": "LoadPercent", "direction": "high" }
+      ],
+      "likelyCause": "Cooling system cannot reject heat at this load",
+      "checks": [
+        "Check radiator fan drive and belt tension",
+        "Check ambient air temperature and louvre / ventilation path",
+        "Verify coolant mixture and concentration",
+        "Reduce load until the cause is found"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "OIL-01",
+      "title": "Oil pressure falling while oil temperature rises",
+      "conditions": [
+        { "sensor": "OilPressureBar", "direction": "falling" },
+        { "sensor": "OilTempC", "direction": "rising" }
+      ],
+      "likelyCause": "Oil pump wear or low oil level",
+      "checks": [
+        "Check oil level on the dipstick",
+        "Check the oil filter differential pressure and replace if clogged",
+        "Inspect the oil pump and pressure relief valve",
+        "Take an oil sample for viscosity and fuel dilution"
+      ],
+      "severity": "Critical"
+    },
+    {
+      "id": "OIL-02",
+      "title": "Low oil pressure",
+      "conditions": [
+        { "sensor": "OilPressureBar", "direction": "low" }
+      ],
+      "likelyCause": "Lubrication at risk: low oil, blocked filter or failing pump",
+      "checks": [
+        "If below the critical limit, unload and stop the engine",
+        "Check oil level and look for external leaks",
+        "Confirm the reading with a mechanical gauge",
+        "Inspect the oil filter and pressure relief valve"
+      ],
+      "severity": "Critical"
+    },
+    {
+      "id": "OIL-03",
+      "title": "Oil running hot with normal coolant temperature",
+      "conditions": [
+        { "sensor": "OilTempC", "direction": "high" },
+        { "sensor": "CoolantTempC", "direction": "normal" }
+      ],
+      "likelyCause": "Oil cooler fouling or degraded oil",
+      "checks": [
+        "Inspect the oil cooler for internal fouling",
+        "Check the oil thermostatic valve",
+        "Take an oil sample and check the service interval"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "VIB-01",
+      "title": "Vibration trending up",
+      "conditions": [
+        { "sensor": "VibrationMmS", "direction": "rising" }
+      ],
+      "likelyCause": "Bearing wear or developing misalignment",
+      "checks": [
+        "Run a vibration spectrum analysis to locate the source",
+        "Take an oil sample and check for metal particles",
+        "Check engine-to-alternator coupling alignment",
+        "Inspect anti-vibration mounts and foundation bolts"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "VIB-02",
+      "title": "Vibration rising with repeated impacts",
+      "conditions": [
+        { "sensor": "VibrationMmS", "direction": "spike" },
+        { "sensor": "VibrationMmS", "direction": "rising" }
+      ],
+      "likelyCause": "Progressing bearing damage",
+      "checks": [
+        "Plan a bearing inspection at the next possible stop",
+        "Reduce load and increase monitoring frequency",
+        "Check main and big-end bearing clearances",
+        "Check torque on engine and alternator mounting bolts"
+      ],
+      "severity": "Critical"
+    },
+    {
+      "id": "INJ-01",
+      "title": "Exhaust temperature spikes with rising fuel consumption",
+      "conditions": [
+        { "sensor": "ExhaustGasTempC", "direction": "spike" },
+        { "sensor": "FuelRateLph", "direction": "rising" }
+      ],
+      "likelyCause": "Injector fault (dribbling or poor spray pattern)",
+      "checks": [
+        "Compare exhaust temperature across cylinders to find the outlier",
+        "Run an injector balance / leak-off test",
+        "Check fuel rail pressure",
+        "Replace or recondition the faulty injector"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "FUEL-01",
+      "title": "Fuel consumption rising at normal load",
+      "conditions": [
+        { "sensor": "FuelRateLph", "direction": "rising" },
+        { "sensor": "LoadPercent", "direction": "normal" }
+      ],
+      "likelyCause": "Combustion efficiency loss: worn injectors or restricted air intake",
+      "checks": [
+        "Check the air filter restriction indicator",
+        "Check charge air pressure and turbocharger condition",
+        "Look for fuel leaks in the low and high pressure circuits"
+      ],
+      "severity": "Info"
+    },
+    {
+      "id": "EGT-01",
+      "title": "High exhaust temperature without extra fuel",
+      "conditions": [
+        { "sensor": "ExhaustGasTempC", "direction": "high" },
+        { "sensor": "FuelRateLph", "direction": "normal" }
+      ],
+      "likelyCause": "Air path restriction: turbocharger, charge-air cooler or exhaust back pressure",
+      "checks": [
+        "Inspect the turbocharger for damage or fouling",
+        "Check the charge-air cooler for blockage",
+        "Measure exhaust back pressure"
+      ],
+      "severity": "Warning"
+    },
+    {
+      "id": "SENS-01",
+      "title": "Isolated single-point spike",
+      "conditions": [
+        { "sensor": "any", "direction": "isolatedSpike" }
+      ],
+      "likelyCause": "Suspected sensor or wiring fault, not an engine fault",
+      "checks": [
+        "Inspect the sensor connector and wiring harness for damage or corrosion",
+        "Cross-check the reading with a handheld instrument",
+        "Check the controller for sensor fault codes",
+        "Rule out the sensor before starting mechanical work"
+      ],
+      "severity": "Info"
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+using EngineHealth.Core.Configuration;
+using EngineHealth.Core.Detection;
+using EngineHealth.Core.Evaluation;
+using EngineHealth.Core.Health;
+using EngineHealth.Core.Models;
+using EngineHealth.Core.Prediction;
+using EngineHealth.Core.Rules;
+
+namespace EngineHealth.Core.Analysis;
+
+public sealed record AnalysisOptions
+{
+    public int ZScoreWindow { get; init; } = 60;
+    public double ZScoreThreshold { get; init; } = 3.0;
+    public TimeSpan RecentWindow { get; init; } = TimeSpan.FromHours(24);
+    public double MinRSquared { get; init; } = 0.5;
+}
+
+public sealed record EngineAnalysis(
+    string EngineId,
+    IReadOnlyList<SensorReading> Readings,
+    IReadOnlyList<Anomaly> Anomalies,
+    HealthScore Health,
+    IReadOnlyList<Diagnosis> Diagnoses,
+    IReadOnlyList<MaintenancePrediction> Predictions);
+
+public sealed record AnalysisResult(
+    IReadOnlyList<EngineAnalysis> Engines,
+    EvaluationReport Evaluation,
+    SensorLimits Limits,
+    AnalysisOptions Options)
+{
+    public IEnumerable<Anomaly> AllAnomalies => Engines.SelectMany(e => e.Anomalies);
+}
+
+public sealed record AnalysisProgress(string Stage, double Fraction);
+
+/// <summary>The full pipeline: detect → merge → evaluate → score health → match rules → predict.</summary>
+public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisOptions? options = null)
+{
+    public AnalysisOptions Options { get; } = options ?? new AnalysisOptions();
+
+    public AnalysisResult Analyze(
+        IReadOnlyList<SensorReading> readings,
+        IProgress<AnalysisProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var engines = EngineLog.GroupByEngine(readings);
+
+        // Detection is most of the work, so it gets most of the progress bar.
+        var pipeline = new DetectionPipeline(
+        [
+            new RollingZScoreDetector(Options.ZScoreWindow, Options.ZScoreThreshold),
+            new MlNetSpikeDetector(),
+            new StaticLimitDetector(limits),
+        ]);
+        var detection = pipeline.Run(
+            engines,
+            new RelayProgress<double>(f => progress?.Report(new AnalysisProgress("Detecting anomalies", f * 0.8))),
+            cancellationToken);
+
+        progress?.Report(new AnalysisProgress("Evaluating detectors", 0.8));
+        var evaluation = DetectorEvaluator.Evaluate(
+            readings,
+            new Dictionary<string, IReadOnlyList<Anomaly>>(detection.ByDetector) { [DetectorEvaluator.CombinedName] = detection.Merged });
+
+        var health = new HealthScoreCalculator(limits, Options.RecentWindow);
+        var ruleEngine = new RuleEngine(rules, Options.MinRSquared);
+        var predictor = new MaintenancePredictor(limits, new PredictionOptions { Window = Options.RecentWindow, MinRSquared = Options.MinRSquared });
+        var observationOptions = new ObservationOptions { TrendWindow = Options.RecentWindow };
+        var anomaliesByEngine = detection.Merged.GroupBy(a => a.EngineId).ToDictionary(g => g.Key, g => (IReadOnlyList<Anomaly>)g.ToList());
+
+        var results = new List<EngineAnalysis>();
+        var done = 0;
+        foreach (var (engineId, engineReadings) in engines)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var anomalies = anomaliesByEngine.GetValueOrDefault(engineId) ?? [];
+            var observations = SensorObservations.Build(engineReadings, anomalies, limits, observationOptions);
+            var predictions = predictor.Predict(engineId, engineReadings);
+
+            results.Add(new EngineAnalysis(
+                engineId,
+                engineReadings,
+                anomalies,
+                health.Calculate(engineReadings, anomalies, predictions),
+                ruleEngine.Evaluate(observations),
+                predictions));
+
+            progress?.Report(new AnalysisProgress("Scoring engines", 0.8 + 0.2 * ++done / engines.Count));
+        }
+
+        return new AnalysisResult(results, evaluation, limits, Options);
+    }
+
+    // Unlike Progress<T>, reports immediately on the calling thread; the caller's own IProgress handles marshalling.
+    private sealed class RelayProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+}

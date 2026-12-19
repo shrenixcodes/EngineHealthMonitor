@@ -154,7 +154,7 @@ public static class SyntheticDataGenerator
                         }
                         break;
                     case FaultType.InjectorFault:
-                        fuel *= 1 + Math.Min(0.18, 0.006 * r * h);
+                        fuel *= 1 + Math.Min(0.25, 0.004 * r * h);
                         egt += 0.6 * r * h;
                         if (rng.NextDouble() < 0.02)
                         {
