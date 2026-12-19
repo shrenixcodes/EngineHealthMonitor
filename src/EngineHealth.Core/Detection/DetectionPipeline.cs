@@ -10,7 +10,10 @@ public sealed record DetectionResult(
 /// <summary>Runs every detector over every monitored sensor of every engine, in parallel.</summary>
 public sealed class DetectionPipeline(IReadOnlyList<IAnomalyDetector> detectors)
 {
-    public IReadOnlyList<IAnomalyDetector> Detectors { get; } = detectors;
+    public IReadOnlyList<IAnomalyDetector> Detectors { get; } = detectors
+        .GroupBy(d => d.Name).FirstOrDefault(g => g.Count() > 1) is { } duplicate
+            ? throw new ArgumentException($"Two detectors share the name '{duplicate.Key}'; detector names must be unique.", nameof(detectors))
+            : detectors;
 
     public DetectionResult Run(
         IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines,
@@ -38,7 +41,7 @@ public sealed class DetectionPipeline(IReadOnlyList<IAnomalyDetector> detectors)
 
         var byDetector = found.ToDictionary(
             pair => pair.Key,
-            pair => (IReadOnlyList<Anomaly>)pair.Value.OrderBy(a => a.EngineId, StringComparer.Ordinal).ThenBy(a => a.Timestamp).ToList());
+            pair => (IReadOnlyList<Anomaly>)pair.Value.OrderBy(a => a.EngineId, StringComparer.Ordinal).ThenBy(a => a.Timestamp).ThenBy(a => a.Sensor).ToList());
 
         return new DetectionResult(byDetector, AnomalyMerger.Merge(byDetector.Values.SelectMany(a => a)));
     }

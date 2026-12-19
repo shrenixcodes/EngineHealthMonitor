@@ -13,7 +13,8 @@ public static class AnomalyMerger
             .GroupBy(a => (a.EngineId, a.Sensor, a.Timestamp))
             .Select(group =>
             {
-                var strongest = group.MaxBy(a => a.Severity)!;
+                // Ties on severity go to the alphabetically first detector so output doesn't depend on input order.
+                var strongest = group.OrderByDescending(a => a.Severity).ThenBy(a => a.DetectorName, StringComparer.Ordinal).First();
                 var detectors = string.Join("+", group.Select(a => a.DetectorName).Distinct().Order(StringComparer.Ordinal));
                 return strongest with { DetectorName = detectors };
             })
