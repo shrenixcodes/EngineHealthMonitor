@@ -20,16 +20,19 @@ public sealed class RollingZScoreDetector(int window = 60, double threshold = 3.
         var values = series.Values;
         var anomalies = new List<Anomaly>();
 
-        // Running sums let each step cost O(1) instead of re-scanning the window.
+        // Running sums let each step cost O(1) instead of re-scanning the window. They hold deviations
+        // from a reference value, so large near-constant signals (rpm ~1500) don't cancel catastrophically.
+        var reference = values.Length > 0 ? values[0] : 0;
         double sum = 0, sumSquares = 0;
         for (var i = 0; i < values.Length; i++)
         {
             if (i >= Window)
             {
-                var mean = sum / Window;
-                var variance = Math.Max(0, sumSquares / Window - mean * mean);
+                var meanOffset = sum / Window;
+                var mean = reference + meanOffset;
+                var variance = Math.Max(0, sumSquares / Window - meanOffset * meanOffset);
                 var std = Math.Sqrt(variance);
-                if (std > 1e-9)
+                if (std > 1e-9 * Math.Max(1, Math.Abs(mean)))
                 {
                     var z = (values[i] - mean) / std;
                     if (Math.Abs(z) > threshold)
@@ -39,13 +42,14 @@ public sealed class RollingZScoreDetector(int window = 60, double threshold = 3.
                     }
                 }
 
-                var leaving = values[i - Window];
+                var leaving = values[i - Window] - reference;
                 sum -= leaving;
                 sumSquares -= leaving * leaving;
             }
 
-            sum += values[i];
-            sumSquares += values[i] * values[i];
+            var deviation = values[i] - reference;
+            sum += deviation;
+            sumSquares += deviation * deviation;
         }
 
         return anomalies;

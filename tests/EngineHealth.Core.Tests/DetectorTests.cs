@@ -123,4 +123,65 @@ public class DetectorTests
         Assert.Equal(1, result.Episodes);
         Assert.Equal(1, result.Detected);
     }
+
+    [Fact]
+    public void ZScore_StuckHighMagnitudeSensor_RaisesNothing()
+    {
+        // Constant 1500.7 with one 0.01 blip: the old running sums left a tiny spurious std and a huge z.
+        var values = Enumerable.Repeat(1500.7, 300).ToArray();
+        values[150] = 1500.71;
+
+        Assert.Empty(new RollingZScoreDetector().Detect(TestData.Series(Sensor.Rpm, values)));
+    }
+
+    [Fact]
+    public void ZScore_ConstantRpm_RaisesNothing()
+    {
+        var values = Enumerable.Repeat(1500.1, 300).ToArray();
+
+        Assert.Empty(new RollingZScoreDetector().Detect(TestData.Series(Sensor.Rpm, values)));
+    }
+
+    [Fact]
+    public void Pipeline_RejectsDuplicateDetectorNames()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new DetectionPipeline([new RollingZScoreDetector(), new RollingZScoreDetector(30)]));
+
+        Assert.Contains("ZScore", ex.Message);
+    }
+
+    [Fact]
+    public void Merger_SeverityTie_KeepsAlphabeticallyFirstDetector()
+    {
+        var t = new DateTime(2025, 1, 1);
+        var a = new Anomaly("GEN-01", Sensor.CoolantTempC, t, 140, Severity.Warning, "Zeta", 1);
+        var b = new Anomaly("GEN-01", Sensor.CoolantTempC, t, 141, Severity.Warning, "Alpha", 2);
+
+        Assert.Equal(141, AnomalyMerger.Merge([a, b]).Single().Value);
+        Assert.Equal(141, AnomalyMerger.Merge([b, a]).Single().Value);
+    }
+
+    [Fact]
+    public void SensorLimits_WarningAboveCritical_NamesTheSensor()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            SensorLimits.Parse("""{ "CoolantTempC": { "warningHigh": 110, "criticalHigh": 100 } }"""));
+
+        Assert.Contains("CoolantTempC", ex.Message);
+    }
+
+    [Fact]
+    public void SensorLimits_WarningLowBelowCritical_IsRejected()
+    {
+        Assert.Throws<InvalidDataException>(() =>
+            SensorLimits.Parse("""{ "OilPressureBar": { "warningLow": 1.0, "criticalLow": 2.0 } }"""));
+    }
+
+    [Fact]
+    public void SensorLimits_UnknownSensor_BecomesInvalidDataException()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => SensorLimits.Parse("""{ "Flux": { "warningHigh": 1 } }"""));
+
+        Assert.IsAssignableFrom<System.Text.Json.JsonException>(ex.InnerException);
+    }
 }

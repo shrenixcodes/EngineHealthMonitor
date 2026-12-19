@@ -43,8 +43,36 @@ public sealed class SensorLimits(IReadOnlyDictionary<Sensor, SensorLimit> limits
 
     public static SensorLimits Parse(string json)
     {
-        var parsed = JsonSerializer.Deserialize<Dictionary<Sensor, SensorLimit>>(json, JsonOptions)
-            ?? throw new InvalidDataException("Sensor limits file is empty.");
+        Dictionary<Sensor, SensorLimit> parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize<Dictionary<Sensor, SensorLimit>>(json, JsonOptions)
+                ?? throw new InvalidDataException("Sensor limits file is empty.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException(
+                $"Sensor limits file is not valid: {ex.Message} Keys must be sensor names such as {nameof(Sensor.CoolantTempC)}.", ex);
+        }
+
+        foreach (var (sensor, limit) in parsed)
+        {
+            if (limit is null)
+            {
+                throw new InvalidDataException($"Limits for {sensor} must be an object.");
+            }
+
+            if (limit.WarningHigh > limit.CriticalHigh)
+            {
+                throw new InvalidDataException($"Limits for {sensor}: warningHigh ({limit.WarningHigh}) must not exceed criticalHigh ({limit.CriticalHigh}).");
+            }
+
+            if (limit.WarningLow < limit.CriticalLow)
+            {
+                throw new InvalidDataException($"Limits for {sensor}: warningLow ({limit.WarningLow}) must not be below criticalLow ({limit.CriticalLow}).");
+            }
+        }
+
         return new SensorLimits(parsed);
     }
 }

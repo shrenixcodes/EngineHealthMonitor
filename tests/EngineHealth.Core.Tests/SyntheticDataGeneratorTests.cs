@@ -75,4 +75,35 @@ public class SyntheticDataGeneratorTests
 
         Assert.True(lastHour < before - 1.5, $"expected a clear pressure drop, got {before:F2} → {lastHour:F2}");
     }
+
+    [Fact]
+    public void ShortLog_PlannedOnsetsStayInsideTheLog()
+    {
+        var options = new GeneratorOptions { EngineCount = 5, Days = 1, Seed = 3 };
+        var data = SyntheticDataGenerator.Generate(options);
+
+        var degradation = data.Faults.Where(f => f.Type != FaultType.SensorGlitch).ToList();
+        Assert.NotEmpty(degradation);
+        Assert.All(degradation, f => Assert.True(f.Onset >= options.Start.AddHours(6)));
+    }
+
+    private static void AssertRejected(string expected, params FaultInjection[] faults)
+    {
+        var ex = Assert.Throws<ArgumentException>(() =>
+            SyntheticDataGenerator.Generate(new GeneratorOptions { EngineCount = 2, Days = 2, Faults = faults }));
+        Assert.Contains(expected, ex.Message);
+    }
+
+    [Fact]
+    public void ExplicitFaults_AreValidatedUpFront()
+    {
+        var start = new GeneratorOptions().Start;
+
+        AssertRejected("more than one degradation", new FaultInjection("GEN-01", FaultType.CoolantLeak, start.AddHours(5)), new FaultInjection("GEN-01", FaultType.BearingWear, start.AddHours(9)));
+        AssertRejected("GlitchSensor", new FaultInjection("GEN-01", FaultType.SensorGlitch, start.AddHours(5)));
+        AssertRejected("whole minute", new FaultInjection("GEN-01", FaultType.CoolantLeak, start.AddHours(5).AddSeconds(30)));
+        AssertRejected("whole minute", new FaultInjection("GEN-01", FaultType.CoolantLeak, start.AddDays(-1)));
+        AssertRejected("whole minute", new FaultInjection("GEN-01", FaultType.CoolantLeak, start.AddDays(2)));
+        AssertRejected("unknown engine", new FaultInjection("GEN-03", FaultType.CoolantLeak, start.AddHours(5)));
+    }
 }

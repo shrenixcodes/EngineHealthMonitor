@@ -67,13 +67,30 @@ public static class SensorCsv
         }
 
         var readings = new List<SensorReading>();
+        var expectedFields = csv.Headers.Count;
+        var previousEngineId = string.Empty;
         while (csv.Read())
         {
             var line = (int)csv.LineNumber;
+            if (csv.FieldCount != expectedFields)
+            {
+                throw new SensorLogFormatException(line, $"expected {expectedFields} fields but found {csv.FieldCount}.");
+            }
+
             var engineId = csv.GetString(index[1]).Trim();
             if (engineId.Length == 0)
             {
                 throw new SensorLogFormatException(line, "EngineId is empty.");
+            }
+
+            // Consecutive rows nearly always share the engine; reuse the string instead of allocating per row.
+            if (engineId == previousEngineId)
+            {
+                engineId = previousEngineId;
+            }
+            else
+            {
+                previousEngineId = engineId;
             }
 
             readings.Add(new SensorReading

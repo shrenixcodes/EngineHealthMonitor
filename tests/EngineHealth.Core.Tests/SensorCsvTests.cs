@@ -98,4 +98,25 @@ public class SensorCsvTests
     {
         Assert.Throws<SensorLogFormatException>(() => SensorCsv.Read(new StringReader("")));
     }
+
+    [Fact]
+    public void ShortRow_ReportsFieldCount()
+    {
+        var csv = Header + "\n2025-01-01T00:00:00,GEN-01,1500,50\n";
+
+        var ex = Assert.Throws<SensorLogFormatException>(() => SensorCsv.Read(new StringReader(csv)));
+
+        Assert.Equal(2, ex.LineNumber);
+        Assert.Contains("expected 11 fields but found 4", ex.Message);
+    }
+
+    [Fact]
+    public void ConsecutiveRowsOfOneEngine_ShareTheIdString()
+    {
+        var csv = Header + "\n2025-01-01T00:00:00,GEN-01,1500,50,80,4.5,90,400,2,100,None\n2025-01-01T00:01:00,GEN-01,1500,50,80,4.5,90,400,2,100,None\n";
+
+        var rows = SensorCsv.Read(new StringReader(csv));
+
+        Assert.Same(rows[0].EngineId, rows[1].EngineId);
+    }
 }

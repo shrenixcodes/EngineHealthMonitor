@@ -41,6 +41,11 @@ public static class SyntheticDataGenerator
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Days, 1);
 
         var faults = options.Faults ?? PlanFaults(options);
+        if (options.Faults is not null)
+        {
+            ValidateFaults(options, faults);
+        }
+
         var minutes = options.Days * 24 * 60;
         var readings = new List<SensorReading>(minutes * options.EngineCount);
 
@@ -71,7 +76,14 @@ public static class SyntheticDataGenerator
             if (e > 0)
             {
                 var hoursBeforeEnd = 36 + rng.NextDouble() * 24;
+                // On short logs 36–60 h can reach back past Start; keep the first quarter fault-free.
+                var earliest = options.Start.AddMinutes(Math.Round((end - options.Start).TotalMinutes * 0.25));
                 onset = end.AddMinutes(-Math.Round(hoursBeforeEnd * 60));
+                if (onset < earliest)
+                {
+                    onset = earliest;
+                }
+
                 var rate = 0.85 + rng.NextDouble() * 0.3;
                 plan.Add(new FaultInjection(engineId, order[(e - 1) % order.Length], onset.Value, rate));
             }
@@ -88,6 +100,41 @@ public static class SyntheticDataGenerator
         }
 
         return plan;
+    }
+
+    private static void ValidateFaults(GeneratorOptions options, IReadOnlyList<FaultInjection> faults)
+    {
+        var end = options.Start.AddDays(options.Days);
+        var knownEngines = Enumerable.Range(0, options.EngineCount).Select(EngineIdFor).ToHashSet();
+
+        foreach (var fault in faults)
+        {
+            if (!knownEngines.Contains(fault.EngineId))
+            {
+                throw new ArgumentException(
+                    $"Fault refers to unknown engine '{fault.EngineId}'; expected {EngineIdFor(0)} to {EngineIdFor(options.EngineCount - 1)}.", nameof(options));
+            }
+
+            if (fault.Onset.Ticks % TimeSpan.TicksPerMinute != 0 || fault.Onset < options.Start || fault.Onset >= end)
+            {
+                throw new ArgumentException(
+                    $"Onset {fault.Onset:s} of the {fault.Type} fault on {fault.EngineId} must fall on a whole minute within [{options.Start:s}, {end:s}).", nameof(options));
+            }
+
+            if (fault.Type == FaultType.SensorGlitch && fault.GlitchSensor is null)
+            {
+                throw new ArgumentException($"The SensorGlitch fault on {fault.EngineId} needs a GlitchSensor.", nameof(options));
+            }
+        }
+
+        var doubled = faults
+            .Where(f => f.Type != FaultType.SensorGlitch)
+            .GroupBy(f => f.EngineId)
+            .FirstOrDefault(g => g.Count() > 1);
+        if (doubled is not null)
+        {
+            throw new ArgumentException($"Engine {doubled.Key} has more than one degradation fault; only one is supported per engine.", nameof(options));
+        }
     }
 
     private static IEnumerable<SensorReading> GenerateEngine(
