@@ -49,18 +49,18 @@ public static class DetectorEvaluator
     public static EvaluationReport Evaluate(
         IReadOnlyList<SensorReading> readings,
         IReadOnlyDictionary<string, IReadOnlyList<Anomaly>> anomaliesByDetector,
+        Severity alarmSeverity = Severity.Warning) =>
+        Evaluate(EngineLog.GroupByEngine(readings), anomaliesByDetector, alarmSeverity);
+
+    /// <summary>Same as the flat overload, for readings already split into time-ordered lists per engine.</summary>
+    public static EvaluationReport Evaluate(
+        IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines,
+        IReadOnlyDictionary<string, IReadOnlyList<Anomaly>> anomaliesByDetector,
         Severity alarmSeverity = Severity.Warning)
     {
-        var episodes = FindEpisodes(readings);
-        var intervals = SamplingIntervals(readings);
-        var labelAt = new Dictionary<(string, DateTime), FaultType>(readings.Count);
-        foreach (var r in readings)
-        {
-            labelAt[(r.EngineId, r.Timestamp)] = r.FaultLabel;
-        }
-
-        // Duplicate (engine, timestamp) rows must not count twice.
-        var normalMinutes = labelAt.Count(pair => pair.Value == FaultType.None);
+        var intervals = engines.ToDictionary(e => e.Key, e => SamplingInterval(e.Value));
+        var episodes = engines.SelectMany(e => FindEpisodes(e.Key, e.Value, intervals[e.Key])).ToList();
+        var normalMinutes = engines.Values.Sum(CountNormalMinutes);
         var faultTypes = Enum.GetValues<FaultType>().Where(f => f != FaultType.None);
 
         var results = anomaliesByDetector.Select(pair =>
@@ -70,10 +70,11 @@ public static class DetectorEvaluator
                 .GroupBy(a => a.EngineId)
                 .ToDictionary(g => g.Key, g => g.OrderBy(a => a.Timestamp).ToList());
 
+            // Only alarms on an existing, healthy reading are false alarms; several in one minute count once.
             var falseAlarmMinutes = alarms
                 .Select(a => (a.EngineId, a.Timestamp))
                 .Distinct()
-                .Count(key => labelAt.TryGetValue(key, out var label) && label == FaultType.None);
+                .Count(key => engines.TryGetValue(key.EngineId, out var list) && LabelAt(list, key.Timestamp) == FaultType.None);
 
             var perFault = faultTypes.Select(fault =>
             {
@@ -81,7 +82,7 @@ public static class DetectorEvaluator
                 var faultEpisodes = episodes.Where(e => e.Fault == fault).ToList();
                 foreach (var episode in faultEpisodes)
                 {
-                    if (FirstDetection(episode, alarmsByEngine.GetValueOrDefault(episode.EngineId), intervals.GetValueOrDefault(episode.EngineId, MinSamplingInterval)) is { } delay)
+                    if (FirstDetection(episode, alarmsByEngine.GetValueOrDefault(episode.EngineId), intervals[episode.EngineId]) is { } delay)
                     {
                         delays.Add(delay);
                     }
@@ -114,54 +115,86 @@ public static class DetectorEvaluator
         return first is null ? null : first.Timestamp > episode.Start ? first.Timestamp - episode.Start : TimeSpan.Zero;
     }
 
-    /// <summary>Median gap between consecutive timestamps per engine, never below one minute.</summary>
-    private static Dictionary<string, TimeSpan> SamplingIntervals(IReadOnlyList<SensorReading> readings)
+    /// <summary>Median gap between distinct consecutive timestamps, never below one minute.</summary>
+    private static TimeSpan SamplingInterval(IReadOnlyList<SensorReading> sorted)
     {
-        var result = new Dictionary<string, TimeSpan>();
-        foreach (var engine in readings.GroupBy(r => r.EngineId))
+        var gaps = new List<TimeSpan>();
+        for (var i = 1; i < sorted.Count; i++)
         {
-            var times = engine.Select(r => r.Timestamp).Distinct().Order().ToList();
-            var gaps = times.Zip(times.Skip(1), (a, b) => b - a).Order().ToList();
-            var median = gaps.Count == 0 ? MinSamplingInterval : gaps[gaps.Count / 2];
-            result[engine.Key] = median < MinSamplingInterval ? MinSamplingInterval : median;
+            if (sorted[i].Timestamp > sorted[i - 1].Timestamp)
+            {
+                gaps.Add(sorted[i].Timestamp - sorted[i - 1].Timestamp);
+            }
         }
 
-        return result;
+        if (gaps.Count == 0)
+        {
+            return MinSamplingInterval;
+        }
+
+        gaps.Sort();
+        var median = gaps[gaps.Count / 2];
+        return median < MinSamplingInterval ? MinSamplingInterval : median;
+    }
+
+    // Duplicate (engine, timestamp) rows count once, using the last row's label.
+    private static int CountNormalMinutes(IReadOnlyList<SensorReading> sorted)
+    {
+        var count = 0;
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var isLastOfTimestamp = i == sorted.Count - 1 || sorted[i + 1].Timestamp != sorted[i].Timestamp;
+            if (isLastOfTimestamp && sorted[i].FaultLabel == FaultType.None)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // Label of the reading at exactly this time (last one if duplicated), or null when there is none.
+    private static FaultType? LabelAt(IReadOnlyList<SensorReading> sorted, DateTime time)
+    {
+        var index = EngineLog.FirstIndexAfter(sorted, time) - 1;
+        return index >= 0 && sorted[index].Timestamp == time ? sorted[index].FaultLabel : null;
     }
 
     /// <summary>Contiguous runs of the same non-None label on one engine.</summary>
-    public static IReadOnlyList<FaultEpisode> FindEpisodes(IReadOnlyList<SensorReading> readings)
+    public static IReadOnlyList<FaultEpisode> FindEpisodes(IReadOnlyList<SensorReading> readings) =>
+        EngineLog.GroupByEngine(readings)
+            .SelectMany(e => FindEpisodes(e.Key, e.Value, SamplingInterval(e.Value)))
+            .ToList();
+
+    private static List<FaultEpisode> FindEpisodes(string engineId, IReadOnlyList<SensorReading> sorted, TimeSpan interval)
     {
+        // A run continues across gaps of up to two sampling intervals.
+        var maxGap = 2 * interval;
         var episodes = new List<FaultEpisode>();
-        var intervals = SamplingIntervals(readings);
-        foreach (var engine in readings.GroupBy(r => r.EngineId))
+        FaultEpisode? current = null;
+        foreach (var r in sorted)
         {
-            var maxGap = 2 * intervals.GetValueOrDefault(engine.Key, MinSamplingInterval);
-            FaultEpisode? current = null;
-            foreach (var r in engine.OrderBy(r => r.Timestamp))
+            if (current is not null && r.FaultLabel == current.Fault && r.Timestamp - current.End <= maxGap)
             {
-                if (current is not null && r.FaultLabel == current.Fault && r.Timestamp - current.End <= maxGap)
-                {
-                    current = current with { End = r.Timestamp };
-                    continue;
-                }
-
-                if (current is not null)
-                {
-                    episodes.Add(current);
-                    current = null;
-                }
-
-                if (r.FaultLabel != FaultType.None)
-                {
-                    current = new FaultEpisode(engine.Key, r.FaultLabel, r.Timestamp, r.Timestamp);
-                }
+                current = current with { End = r.Timestamp };
+                continue;
             }
 
             if (current is not null)
             {
                 episodes.Add(current);
+                current = null;
             }
+
+            if (r.FaultLabel != FaultType.None)
+            {
+                current = new FaultEpisode(engineId, r.FaultLabel, r.Timestamp, r.Timestamp);
+            }
+        }
+
+        if (current is not null)
+        {
+            episodes.Add(current);
         }
 
         return episodes;
