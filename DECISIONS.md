@@ -124,3 +124,21 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
   token is read-only. The release workflow is the only one with `contents: write`, and it
   creates the release with the GitHub CLI instead of a third-party action. It attaches the bare
   exe and a zip with the exe, the editable `rules/` folder and the sample logs.
+
+## Review fixes
+
+- **Fault episodes follow the log's own sampling interval** (median gap per engine, at least one
+  minute). A run continues across gaps of up to two intervals, so 5-minute logs are scored
+  correctly; the glitch tolerance is one interval.
+- **Trends are not fitted when time and load move together** (1 − r²(time, load) < 0.05): the fit
+  cannot tell degradation from a load ramp, so no trend is better than a wrong one.
+- **Isolated spikes need at least 3 neighbours on each side**, so a spike in the first or last
+  three samples of a log is never classed as a sensor glitch.
+- **Rows with the wrong number of fields are rejected** with the line number, rather than read
+  as empty values.
+- **Limit files are validated:** a warning limit outside its critical limit is rejected.
+- **`anomalies.csv` neutralises spreadsheet formulas** in text fields (a leading `=`, `+`, `-` or
+  `@` gets a `'` prefix).
+- **Detection runs one job per engine and sensor**, sharing the series between detectors, and
+  engines are scored in parallel. On a 20-engine × 60-day log (1.7M readings) analysis went from
+  about 5–6 s to 3.3–3.8 s and peak memory from about 1.1 GB to about 470 MB, with identical results.
