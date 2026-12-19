@@ -12,10 +12,17 @@
     <NoWarn>$(NoWarn);NU1701</NoWarn>
     <Version>1.0.0</Version>
 
-    <!-- Single-file publish: bundle native libraries (SkiaSharp etc.) into the exe too, and
-         compress it when self-contained. Only takes effect with -p:PublishSingleFile=true. -->
+    <!-- Single-file publish bundles native libraries (SkiaSharp etc.) into the exe too.
+         Tuned for low-end PCs, measured on the published exe:
+         - no compression: assemblies are memory-mapped instead of unpacked into RAM at start
+           (idle working set ~109 MB -> ~55 MB, at the cost of a larger exe on disk);
+         - ReadyToRun: precompiled code, so less JIT CPU at startup and on first analysis;
+         - TieredPGO off and non-concurrent GC: less background CPU on slow dual-core machines. -->
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <Description>Engine sensor anomaly detection, troubleshooting and time-to-critical prediction for diesel gensets.</Description>
   </PropertyGroup>
 
