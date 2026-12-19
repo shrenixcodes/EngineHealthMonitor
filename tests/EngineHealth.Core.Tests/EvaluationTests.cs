@@ -65,4 +65,35 @@ public class EvaluationTests
         Assert.Equal(10, result.NormalMinutes);
         Assert.Equal(0.1, result.FalsePositiveRate, 6);
     }
+
+    [Fact]
+    public void FiveMinuteSampling_FormsOneEpisode()
+    {
+        var log = Enumerable.Range(0, 20)
+            .Select(i => new SensorReading { Timestamp = Start.AddMinutes(i * 5), EngineId = "GEN-01", FaultLabel = i >= 10 ? FaultType.CoolantLeak : FaultType.None })
+            .ToList();
+
+        var episode = Assert.Single(DetectorEvaluator.FindEpisodes(log));
+
+        Assert.Equal(Start.AddMinutes(50), episode.Start);
+        Assert.Equal(Start.AddMinutes(95), episode.End);
+    }
+
+    [Fact]
+    public void AlarmsWithoutReadings_AreNotFalseAlarms()
+    {
+        var result = Evaluate(Alarm(500, Sensor.CoolantTempC), Alarm(-3, Sensor.CoolantTempC));
+
+        Assert.Equal(0, result.FalseAlarmMinutes);
+    }
+
+    [Fact]
+    public void DuplicateRows_DoNotInflateNormalMinutes()
+    {
+        var doubled = Readings.Concat(Readings).ToList();
+
+        var result = DetectorEvaluator.Evaluate(doubled, new Dictionary<string, IReadOnlyList<Anomaly>> { ["Test"] = [] }).Detectors.Single();
+
+        Assert.Equal(10, result.NormalMinutes);
+    }
 }

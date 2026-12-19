@@ -34,8 +34,7 @@ public static class DetectorEvaluator
 {
     public const string CombinedName = "Combined";
 
-    // A glitch lasts one sample; allow one minute either side for detectors that react a step late.
-    private static readonly TimeSpan GlitchTolerance = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MinSamplingInterval = TimeSpan.FromMinutes(1);
 
     public static IReadOnlyList<Sensor> AffectedSensors(FaultType fault) => fault switch
     {
@@ -53,13 +52,15 @@ public static class DetectorEvaluator
         Severity alarmSeverity = Severity.Warning)
     {
         var episodes = FindEpisodes(readings);
+        var intervals = SamplingIntervals(readings);
         var labelAt = new Dictionary<(string, DateTime), FaultType>(readings.Count);
         foreach (var r in readings)
         {
             labelAt[(r.EngineId, r.Timestamp)] = r.FaultLabel;
         }
 
-        var normalMinutes = readings.Count(r => r.FaultLabel == FaultType.None);
+        // Duplicate (engine, timestamp) rows must not count twice.
+        var normalMinutes = labelAt.Count(pair => pair.Value == FaultType.None);
         var faultTypes = Enum.GetValues<FaultType>().Where(f => f != FaultType.None);
 
         var results = anomaliesByDetector.Select(pair =>
@@ -72,7 +73,7 @@ public static class DetectorEvaluator
             var falseAlarmMinutes = alarms
                 .Select(a => (a.EngineId, a.Timestamp))
                 .Distinct()
-                .Count(key => labelAt.GetValueOrDefault(key) == FaultType.None);
+                .Count(key => labelAt.TryGetValue(key, out var label) && label == FaultType.None);
 
             var perFault = faultTypes.Select(fault =>
             {
@@ -80,7 +81,7 @@ public static class DetectorEvaluator
                 var faultEpisodes = episodes.Where(e => e.Fault == fault).ToList();
                 foreach (var episode in faultEpisodes)
                 {
-                    if (FirstDetection(episode, alarmsByEngine.GetValueOrDefault(episode.EngineId)) is { } delay)
+                    if (FirstDetection(episode, alarmsByEngine.GetValueOrDefault(episode.EngineId), intervals.GetValueOrDefault(episode.EngineId, MinSamplingInterval)) is { } delay)
                     {
                         delays.Add(delay);
                     }
@@ -96,7 +97,7 @@ public static class DetectorEvaluator
         return new EvaluationReport(results, alarmSeverity);
     }
 
-    private static TimeSpan? FirstDetection(FaultEpisode episode, List<Anomaly>? alarms)
+    private static TimeSpan? FirstDetection(FaultEpisode episode, List<Anomaly>? alarms, TimeSpan interval)
     {
         if (alarms is null)
         {
@@ -104,24 +105,42 @@ public static class DetectorEvaluator
         }
 
         var sensors = AffectedSensors(episode.Fault);
+        // A glitch lasts one sample; allow one sample either side for detectors that react a step late.
         var (from, to) = episode.Fault == FaultType.SensorGlitch
-            ? (episode.Start - GlitchTolerance, episode.End + GlitchTolerance)
+            ? (episode.Start - interval, episode.End + interval)
             : (episode.Start, episode.End);
 
         var first = alarms.FirstOrDefault(a => a.Timestamp >= from && a.Timestamp <= to && sensors.Contains(a.Sensor));
         return first is null ? null : first.Timestamp > episode.Start ? first.Timestamp - episode.Start : TimeSpan.Zero;
     }
 
+    /// <summary>Median gap between consecutive timestamps per engine, never below one minute.</summary>
+    private static Dictionary<string, TimeSpan> SamplingIntervals(IReadOnlyList<SensorReading> readings)
+    {
+        var result = new Dictionary<string, TimeSpan>();
+        foreach (var engine in readings.GroupBy(r => r.EngineId))
+        {
+            var times = engine.Select(r => r.Timestamp).Distinct().Order().ToList();
+            var gaps = times.Zip(times.Skip(1), (a, b) => b - a).Order().ToList();
+            var median = gaps.Count == 0 ? MinSamplingInterval : gaps[gaps.Count / 2];
+            result[engine.Key] = median < MinSamplingInterval ? MinSamplingInterval : median;
+        }
+
+        return result;
+    }
+
     /// <summary>Contiguous runs of the same non-None label on one engine.</summary>
     public static IReadOnlyList<FaultEpisode> FindEpisodes(IReadOnlyList<SensorReading> readings)
     {
         var episodes = new List<FaultEpisode>();
+        var intervals = SamplingIntervals(readings);
         foreach (var engine in readings.GroupBy(r => r.EngineId))
         {
+            var maxGap = 2 * intervals.GetValueOrDefault(engine.Key, MinSamplingInterval);
             FaultEpisode? current = null;
             foreach (var r in engine.OrderBy(r => r.Timestamp))
             {
-                if (current is not null && r.FaultLabel == current.Fault && r.Timestamp - current.End <= TimeSpan.FromMinutes(1))
+                if (current is not null && r.FaultLabel == current.Fault && r.Timestamp - current.End <= maxGap)
                 {
                     current = current with { End = r.Timestamp };
                     continue;
