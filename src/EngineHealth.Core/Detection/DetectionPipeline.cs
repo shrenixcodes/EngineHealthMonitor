@@ -18,7 +18,8 @@ public sealed class DetectionPipeline(IReadOnlyList<IAnomalyDetector> detectors)
     public DetectionResult Run(
         IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines,
         IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int maxDegreeOfParallelism = -1)
     {
         // One job per engine and sensor: the series is built once, shared by every detector, and can be
         // collected as soon as the job ends. Timestamps are shared by all sensors of an engine.
@@ -31,7 +32,7 @@ public sealed class DetectionPipeline(IReadOnlyList<IAnomalyDetector> detectors)
         var found = Detectors.ToDictionary(d => d.Name, _ => new ConcurrentBag<Anomaly>());
         var done = 0;
 
-        Parallel.ForEach(jobs, new ParallelOptions { CancellationToken = cancellationToken }, job =>
+        Parallel.ForEach(jobs, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = maxDegreeOfParallelism }, job =>
         {
             var values = new double[job.Readings.Count];
             for (var i = 0; i < values.Length; i++)

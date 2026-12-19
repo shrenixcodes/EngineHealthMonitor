@@ -14,6 +14,9 @@ public sealed record AnalysisOptions
     public double ZScoreThreshold { get; init; } = 3.0;
     public TimeSpan RecentWindow { get; init; } = TimeSpan.FromHours(24);
     public double MinRSquared { get; init; } = 0.5;
+
+    /// <summary>Worker threads for detection. Leaves one core free so the UI stays responsive.</summary>
+    public int MaxDegreeOfParallelism { get; init; } = Math.Max(1, Environment.ProcessorCount - 1);
 }
 
 public sealed record EngineAnalysis(
@@ -43,10 +46,15 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
     public AnalysisResult Analyze(
         IReadOnlyList<SensorReading> readings,
         IProgress<AnalysisProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Analyze(EngineLog.GroupByEngine(readings), progress, cancellationToken);
+
+    /// <summary>Analyses readings that are already grouped per engine and time-ordered (see <see cref="Data.SensorCsv.ReadByEngine(string)"/>).</summary>
+    public AnalysisResult Analyze(
+        IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines,
+        IProgress<AnalysisProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var engines = EngineLog.GroupByEngine(readings);
-
         // Detection is most of the work, so it gets most of the progress bar.
         var pipeline = new DetectionPipeline(
         [
@@ -57,7 +65,8 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
         var detection = pipeline.Run(
             engines,
             new RelayProgress<double>(f => progress?.Report(new AnalysisProgress("Detecting anomalies", f * 0.8))),
-            cancellationToken);
+            cancellationToken,
+            Options.MaxDegreeOfParallelism);
 
         progress?.Report(new AnalysisProgress("Evaluating detectors", 0.8));
         var evaluation = DetectorEvaluator.Evaluate(
@@ -74,7 +83,7 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
         var engineList = engines.ToList();
         var results = new EngineAnalysis[engineList.Count];
         var done = 0;
-        Parallel.For(0, engineList.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
+        Parallel.For(0, engineList.Count, new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Options.MaxDegreeOfParallelism }, i =>
         {
             var (engineId, engineReadings) = engineList[i];
             var anomalies = anomaliesByEngine.GetValueOrDefault(engineId) ?? [];
