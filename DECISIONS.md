@@ -115,10 +115,10 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
 
 ## Build and release
 
-- **Single-file publish bundles native libraries** (`IncludeNativeLibrariesForSelfExtract`)
-  and is compressed when self-contained, so the brief's exact `dotnet publish` command gives
-  one runnable exe (~100 MB, mostly the .NET runtime, WinForms, SkiaSharp and ML.NET).
-  WinForms does not support trimming, so the size is not reduced further.
+- **Single-file publish bundles native libraries** (`IncludeNativeLibrariesForSelfExtract`), so
+  the brief's exact `dotnet publish` command gives one runnable exe. It is ~280 MB because it is
+  uncompressed and ReadyToRun-compiled for low-end PCs (see "Low-resource tuning"); WinForms does
+  not support trimming. The release zip compresses it back down for download.
 - **A `win-x64` publish profile** mirrors that command for Visual Studio users.
 - **Workflow actions are pinned to commit SHAs** (with the version in a comment), and the CI
   token is read-only. The release workflow is the only one with `contents: write`, and it
@@ -142,3 +142,28 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
 - **Detection runs one job per engine and sensor**, sharing the series between detectors, and
   engines are scored in parallel. On a 20-engine × 60-day log (1.7M readings) analysis went from
   about 5–6 s to 3.3–3.8 s and peak memory from about 1.1 GB to about 470 MB, with identical results.
+
+## Low-resource tuning
+
+Goal: run on a low-end PC (2 cores, 2–4 GB RAM, no GPU). Measured on the published exe with
+`DOTNET_PROCESSOR_COUNT=2` and a 1 GB managed-heap limit to simulate one.
+
+- **Readings are compact structs with float values** (about 48 bytes each instead of a ~120-byte
+  object plus a reference). Sensors report 2–3 significant decimals, so float is ample; on the
+  20-fleet evaluation every reported number is unchanged.
+- **One copy of the data.** CSVs are read straight into per-engine lists, the analysis and UI share
+  those lists, the previous log is released before the next one loads, and the generator streams
+  straight to disk.
+- **Charts are reused, not recreated.** The eight chart controls are built once and refilled for
+  each engine, with float y-values, no anti-aliasing on the 1 px data line, info markers only when
+  shown, and no rendering while the Dashboard tab is hidden or the window is minimised.
+- **Runtime settings:** no single-file compression (assemblies are memory-mapped instead of
+  unpacked into RAM: idle working set ~109 → ~55 MB), ReadyToRun (less JIT CPU), TieredPGO off,
+  non-concurrent GC and `System.GC.ConserveMemory = 7`. The cost is a ~280 MB exe instead of ~97 MB.
+- **Detection leaves one core free** for the UI (`MaxDegreeOfParallelism = cores − 1`).
+- **Low-resource mode skips the ML.NET spike detector.** It is about three quarters of the
+  analysis CPU (19.5 of ~26 CPU-seconds on 1.7M readings). On the 20-fleet evaluation it adds no
+  detection the z-score and limit detectors don't already make, and it causes nearly all false
+  alarms. It stays on by default because it is part of the brief; the app turns low-resource mode
+  on automatically on machines with ≤ 2 cores or < 4 GB available memory, and it can be toggled
+  from the File menu.

@@ -26,6 +26,9 @@ guided troubleshooting and "time to critical" maintenance forecasts.
   anomaly episodes, evaluation) plus `anomalies.csv`.
 - **Desktop basics.** Async loading with a progress bar, clear error dialogs that give the line
   number of a bad CSV row, drag-and-drop, and a single-file self-contained exe.
+- **Runs on low-end PCs.** A compact data model, reused charts and tuned runtime settings keep it
+  small. A low-resource mode, switched on automatically on weak machines, skips the
+  CPU-heavy ML.NET detector.
 
 | Troubleshooting | Predictions | Evaluation |
 | --- | --- | --- |
@@ -219,10 +222,27 @@ dotnet publish src/EngineHealth.App -c Release -r win-x64 --self-contained true 
 # or: dotnet publish src/EngineHealth.App -p:PublishProfile=win-x64
 ```
 
-The exe lands in `src/EngineHealth.App/bin/Release/net8.0-windows/win-x64/publish/`, next to an
+The exe (about 280 MB, uncompressed and precompiled so it starts and runs lighter on low-end
+PCs) lands in `src/EngineHealth.App/bin/Release/net8.0-windows/win-x64/publish/`, next to an
 editable copy of `rules/`. Built-in copies of the rules are embedded, so the exe also runs on its
 own. GitHub Actions builds and tests every push (`ci.yml`), and publishes the exe to a GitHub
 Release when a `v*` tag is pushed (`release.yml`).
+
+## Running on low-end PCs
+
+Measured on the published exe. "Low-end" is simulated with `DOTNET_PROCESSOR_COUNT=2` and a 1 GB
+managed-heap limit, which also turns low-resource mode on automatically.
+
+| Scenario | Before tuning (RAM peak · CPU) | Normal mode | Low-end, low-resource mode |
+| --- | --- | --- | --- |
+| Idle, no file | 111 MB · 0.6 s | 67 MB · 0.6 s | 66 MB · 0.3 s |
+| 7-day sample (50k readings) | 174 MB · 2.7 s | 125 MB · 1.8 s | 107 MB · 0.9 s |
+| 20 engines × 60 days (1.7M readings) | 517 MB · 30.2 s | 368 MB · 24.0 s | 372 MB · 5.0 s |
+
+CPU is total processor time across all cores. Low-resource mode (File menu) uses the z-score and
+limit detectors only. On the 20-fleet evaluation those two already catch every fault and glitch
+with fewer false alarms, so the main loss is the ML.NET row in the Evaluation tab. How each
+setting was chosen is in [DECISIONS.md](DECISIONS.md#low-resource-tuning).
 
 ## Tech stack
 
