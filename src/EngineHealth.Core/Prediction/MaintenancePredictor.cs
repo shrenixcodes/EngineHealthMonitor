@@ -1,3 +1,4 @@
+using System.Globalization;
 using EngineHealth.Core.Analysis;
 using EngineHealth.Core.Configuration;
 using EngineHealth.Core.Models;
@@ -26,8 +27,8 @@ public sealed record MaintenancePrediction(
     public bool AlreadyCritical => HoursToCritical <= 0;
 
     public string Summary => AlreadyCritical
-        ? $"{Sensor.DisplayName()} is already at or beyond its critical limit ({CriticalLimit:0.##} {Sensor.Unit()})"
-        : $"{Sensor.DisplayName()} reaches critical in ~{HoursToCritical:0} operating hours";
+        ? string.Create(CultureInfo.InvariantCulture, $"{Sensor.DisplayName()} is already at or beyond its critical limit ({CriticalLimit:0.##} {Sensor.Unit()})")
+        : string.Create(CultureInfo.InvariantCulture, $"{Sensor.DisplayName()} reaches critical in ~{HoursToCritical:0} operating hours");
 
     /// <summary>The fitted line, from the start of the fit window to the projected crossing, at the reference load.</summary>
     public double ProjectedValueAt(DateTime time) => Trend.ValueAt(time, ReferenceLoad);

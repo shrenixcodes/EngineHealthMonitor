@@ -1,3 +1,4 @@
+using System.Globalization;
 using EngineHealth.Core.Analysis;
 using EngineHealth.Core.Configuration;
 using EngineHealth.Core.Models;
@@ -99,5 +100,31 @@ public class PredictionTests
         var coolant = Assert.Single(predictions);
         Assert.Equal(Sensor.CoolantTempC, coolant.Sensor);
         Assert.Equal((102 - (82 + 0.4 * (24 - 1.0 / 60))) / 0.4, coolant.HoursToCritical, 0);
+    }
+
+    [Fact]
+    public void Trend_LoadRampingWithTime_CannotBeSeparated()
+    {
+        var trend = TrendAnalyzer.Fit(Readings(24, h => 80 + 0.5 * h, h => 40 + 2 * h), Sensor.CoolantTempC, TimeSpan.FromHours(24));
+
+        Assert.Null(trend);
+    }
+
+    [Fact]
+    public void Summary_UsesInvariantCultureWhateverTheCurrentOne()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var already = MaintenancePredictor.Project("GEN-01", LinearTrend(0.5, 120), new SensorLimit(null, null, 95, 102.5))!;
+
+            Assert.Contains("102.5", already.Summary);
+            Assert.DoesNotContain("102,5", already.Summary);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 }

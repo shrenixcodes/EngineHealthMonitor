@@ -1,3 +1,4 @@
+using System.Globalization;
 using EngineHealth.Core.Models;
 
 namespace EngineHealth.Core.Rules;
@@ -37,17 +38,25 @@ public sealed class RuleEngine(RuleSet rules, double minTrendRSquared = 0.5)
     {
         var name = o.Sensor.DisplayName();
         var unit = o.Sensor.Unit();
+        var inv = CultureInfo.InvariantCulture;
         return direction switch
         {
             Direction.High or Direction.Low or Direction.Normal =>
-                $"{name} {direction.ToString().ToLowerInvariant()} at {o.CurrentValue:0.##} {unit}",
+                string.Create(inv, $"{name} {direction.ToString().ToLowerInvariant()} at {o.CurrentValue:0.##} {unit}"),
             Direction.Rising or Direction.Falling =>
-                $"{name} {direction.ToString().ToLowerInvariant()} {o.Trend!.SlopePerHour:+0.###;-0.###} {unit}/h (R² {o.Trend.RSquared:0.00})",
-            Direction.Spike => $"{name}: {o.RecentSpikes} spikes in the last 24 h",
-            Direction.IsolatedSpike => $"{name}: isolated spike at {o.IsolatedSpikes[0].Timestamp:yyyy-MM-dd HH:mm} " +
-                                       $"({o.IsolatedSpikes[0].Value:0.##} {unit})" +
-                                       (o.IsolatedSpikes.Count > 1 ? $" and {o.IsolatedSpikes.Count - 1} more" : ""),
+                string.Create(inv, $"{name} {direction.ToString().ToLowerInvariant()} {o.Trend!.SlopePerHour:+0.###;-0.###} {unit}/h (R² {o.Trend.RSquared:0.00})"),
+            Direction.Spike => string.Create(inv, $"{name}: {o.RecentSpikes} spikes in the last 24 h"),
+            Direction.IsolatedSpike => DescribeIsolated(o, name, unit),
             _ => name,
         };
+    }
+
+    // Latest spike first: that is the one an operator can still go and inspect.
+    private static string DescribeIsolated(SensorObservation o, string name, string unit)
+    {
+        var latest = o.IsolatedSpikes.MaxBy(s => s.Timestamp)!;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{name}: isolated spike at {latest.Timestamp:yyyy-MM-dd HH:mm} ({latest.Value:0.##} {unit})")
+            + (o.IsolatedSpikes.Count > 1 ? $" and {o.IsolatedSpikes.Count - 1} more" : "");
     }
 }

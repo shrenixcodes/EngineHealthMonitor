@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using EngineHealth.Core.Analysis;
 using EngineHealth.Core.Evaluation;
 using EngineHealth.Core.Health;
@@ -23,8 +24,9 @@ public static class HtmlReportWriter
     {
         var html = new StringBuilder();
         var readings = result.Engines.Sum(e => e.Readings.Count);
-        var from = result.Engines.Min(e => e.Readings[0].Timestamp);
-        var to = result.Engines.Max(e => e.Readings[^1].Timestamp);
+        var span = result.Engines.Count == 0
+            ? ""
+            : $"{D(result.Engines.Min(e => e.Readings[0].Timestamp))} → {D(result.Engines.Max(e => e.Readings[^1].Timestamp))} · ";
 
         html.Append($"""
             <!DOCTYPE html>
@@ -39,14 +41,22 @@ public static class HtmlReportWriter
             <header>
               <h1>Engine health report</h1>
               <p class="meta">Source <strong>{E(sourceName)}</strong> · {result.Engines.Count} engines · {readings.ToString("N0", Invariant)} readings ·
-              {D(from)} → {D(to)} · generated {D(generatedAt)}</p>
+              {span}generated {D(generatedAt)}</p>
             </header>
             """);
 
-        AppendFleetSummary(html, result);
+        if (result.Engines.Count == 0)
+        {
+            html.Append("<section>\n<p class=\"muted\">No engines in this log.</p>\n</section>\n");
+        }
+        else
+        {
+            AppendFleetSummary(html, result);
+        }
+
         foreach (var engine in result.Engines)
         {
-            AppendEngine(html, engine);
+            AppendEngine(html, engine, result);
         }
 
         AppendEvaluation(html, result.Evaluation);
@@ -70,7 +80,7 @@ public static class HtmlReportWriter
             var alarms = engine.Anomalies.Count(a => a.Severity >= Severity.Warning);
             var soonest = engine.Predictions.FirstOrDefault()?.Summary ?? "—";
             html.Append($"""
-                <tr><td><a href="#{E(engine.EngineId)}">{E(engine.EngineId)}</a></td><td>{Badge(engine.Health)}</td>
+                <tr><td><a href="#{Slug(engine.EngineId)}">{E(engine.EngineId)}</a></td><td>{Badge(engine.Health)}</td>
                 <td class="num">{alarms.ToString("N0", Invariant)}</td><td class="num">{engine.Diagnoses.Count}</td><td>{E(soonest)}</td></tr>
                 """);
         }
@@ -78,11 +88,11 @@ public static class HtmlReportWriter
         html.Append("</tbody></table>\n</section>\n");
     }
 
-    private static void AppendEngine(StringBuilder html, EngineAnalysis engine)
+    private static void AppendEngine(StringBuilder html, EngineAnalysis engine, AnalysisResult result)
     {
         var h = engine.Health;
         html.Append($"""
-            <section id="{E(engine.EngineId)}">
+            <section id="{Slug(engine.EngineId)}">
             <h2>{E(engine.EngineId)} {Badge(h)}</h2>
             <p class="meta">Penalties: anomalies {F(h.AnomalyPenalty)}, limits {F(h.LimitPenalty)}, trend {F(h.TrendPenalty)}{(h.WorstSensor is { } worst ? $" · main concern: {E(worst.DisplayName())}" : "")}</p>
             """);
@@ -108,7 +118,7 @@ public static class HtmlReportWriter
         html.Append("<h3>Predictions</h3>\n");
         if (engine.Predictions.Count == 0)
         {
-            html.Append("<p class=\"muted\">No sensor is trending towards a critical limit (fits with R² &lt; 0.5 are not shown).</p>\n");
+            html.Append("<p class=\"muted\">No sensor is trending towards a critical limit (fits with R² &lt; {F(result.Options.MinRSquared)} are not shown).</p>\n");
         }
         else
         {
@@ -126,8 +136,8 @@ public static class HtmlReportWriter
             html.Append("</tbody></table>\n");
         }
 
-        var episodes = AnomalyEpisodes.Group(engine.Anomalies);
-        html.Append($"<h3>Anomaly episodes <span class=\"muted\">({episodes.Count}; warning and critical alarms, grouped when less than 10 min apart)</span></h3>\n");
+        var episodes = AnomalyEpisodes.Group(engine.Anomalies, result.Limits);
+        html.Append($"<h3>Anomaly episodes <span class=\"muted\">({episodes.Count}; warning and critical alarms, grouped when within {AnomalyEpisodes.DefaultGap.TotalMinutes.ToString("0.##", Invariant)} min of each other)</span></h3>\n");
         if (episodes.Count > 0)
         {
             html.Append("<table><thead><tr><th>Start</th><th>End</th><th>Sensor</th><th>Severity</th><th>Alarms</th><th>Peak</th><th>Detectors</th></tr></thead><tbody>\n");
@@ -213,6 +223,9 @@ public static class HtmlReportWriter
         };
         return $"{f.Detected}/{f.Episodes}{delay}";
     }
+
+    // Engine ids are free text; anchors need a predictable alphabet.
+    private static string Slug(string text) => Regex.Replace(text.ToLowerInvariant(), "[^a-z0-9-]", "-");
 
     private static string E(string text) => WebUtility.HtmlEncode(text);
 

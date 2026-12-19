@@ -1,3 +1,4 @@
+using EngineHealth.Core.Configuration;
 using EngineHealth.Core.Models;
 
 namespace EngineHealth.Core.Reporting;
@@ -15,14 +16,16 @@ public sealed record AnomalyEpisode(
 
 public static class AnomalyEpisodes
 {
+    public static readonly TimeSpan DefaultGap = TimeSpan.FromMinutes(10);
+
     /// <summary>
     /// Groups Warning+ anomalies per engine and sensor, starting a new episode whenever the gap
     /// to the previous alarm exceeds <paramref name="maxGap"/>. Thousands of per-minute limit
     /// alarms become a handful of readable events.
     /// </summary>
-    public static IReadOnlyList<AnomalyEpisode> Group(IEnumerable<Anomaly> anomalies, TimeSpan? maxGap = null)
+    public static IReadOnlyList<AnomalyEpisode> Group(IEnumerable<Anomaly> anomalies, SensorLimits limits, TimeSpan? maxGap = null)
     {
-        var gap = maxGap ?? TimeSpan.FromMinutes(10);
+        var gap = maxGap ?? DefaultGap;
         var episodes = new List<AnomalyEpisode>();
 
         foreach (var series in anomalies.Where(a => a.Severity >= Severity.Warning).GroupBy(a => (a.EngineId, a.Sensor)))
@@ -32,7 +35,7 @@ public static class AnomalyEpisodes
             {
                 if (current.Count > 0 && anomaly.Timestamp - current[^1].Timestamp > gap)
                 {
-                    episodes.Add(ToEpisode(current));
+                    episodes.Add(ToEpisode(current, limits));
                     current = [];
                 }
 
@@ -41,7 +44,7 @@ public static class AnomalyEpisodes
 
             if (current.Count > 0)
             {
-                episodes.Add(ToEpisode(current));
+                episodes.Add(ToEpisode(current, limits));
             }
         }
 
@@ -51,11 +54,28 @@ public static class AnomalyEpisodes
             .ToList();
     }
 
-    private static AnomalyEpisode ToEpisode(List<Anomaly> run)
+    private static AnomalyEpisode ToEpisode(List<Anomaly> run, SensorLimits limits)
     {
-        // "Peak" means furthest from the run's median, so it works for low limits (oil pressure) too.
-        var median = run.Select(a => a.Value).Order().ElementAt(run.Count / 2);
-        var peak = run.MaxBy(a => Math.Abs(a.Value - median))!.Value;
+        // "Peak" is the value furthest beyond the warning band, so a ramp reports its worst end and
+        // low limits (oil pressure) work too. Purely statistical runs have no such value and fall
+        // back to the one furthest from the run's median.
+        var limit = limits.For(run[0].Sensor);
+        double Excess(Anomaly a) => Math.Max(
+            limit.WarningHigh is { } high ? a.Value - high : double.NegativeInfinity,
+            limit.WarningLow is { } low ? low - a.Value : double.NegativeInfinity);
+
+        var beyond = run.MaxBy(Excess)!;
+        double peak;
+        if (Excess(beyond) >= 0)
+        {
+            peak = beyond.Value;
+        }
+        else
+        {
+            var median = run.Select(a => a.Value).Order().ElementAt(run.Count / 2);
+            peak = run.MaxBy(a => Math.Abs(a.Value - median))!.Value;
+        }
+
         var detectors = run
             .SelectMany(a => a.DetectorName.Split('+'))
             .Distinct()

@@ -109,9 +109,15 @@ public sealed class HealthScoreCalculator(SensorLimits limits, TimeSpan? recentW
             return critical is { } c && value >= c ? 1 : -1;
         }
 
-        if (critical is not { } crit || crit <= w)
+        if (critical is not { } crit)
         {
-            return value >= w ? 0 : -1;
+            return 0;
+        }
+
+        // Degenerate config (critical not beyond warning): being past critical still counts as critical.
+        if (crit <= w)
+        {
+            return value >= crit ? 1 : 0;
         }
 
         return Math.Clamp((value - w) / (crit - w), 0, 1);

@@ -23,16 +23,20 @@ public static class AnomalyCsvWriter
         foreach (var a in anomalies)
         {
             csv.WriteField(a.Timestamp, SensorCsv.TimestampFormat);
-            csv.WriteField(a.EngineId);
+            csv.WriteField(Safe(a.EngineId));
             csv.WriteField(a.Sensor.ToString());
             csv.WriteField(a.Value, "0.###");
             csv.WriteField(a.Sensor.Unit());
             csv.WriteField(a.Severity.ToString());
-            csv.WriteField(a.DetectorName);
+            csv.WriteField(Safe(a.DetectorName));
             csv.WriteField(a.Score, "0.####");
             csv.EndRecord();
         }
 
         csv.Flush();
     }
+
+    // Spreadsheets run a leading = + - @ as a formula; a leading quote makes the cell plain text.
+    private static string Safe(string text) =>
+        text.Length > 0 && text[0] is '=' or '+' or '-' or '@' ? "'" + text : text;
 }

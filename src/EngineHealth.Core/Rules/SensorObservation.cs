@@ -81,8 +81,8 @@ public static class SensorObservations
                 sensor,
                 current,
                 limit.Classify(current),
-                current >= limit.WarningHigh,
-                current <= limit.WarningLow,
+                current >= (limit.WarningHigh ?? limit.CriticalHigh),
+                current <= (limit.WarningLow ?? limit.CriticalLow),
                 TrendAnalyzer.Fit(readings, sensor, options.TrendWindow),
                 spikes.Count(a => a.Timestamp > recentStart),
                 spikes.Where(s => HasNeutralNeighbours(s, readings, indexByTime, options) && IsIsolated(s, alarms, options)).ToList());
@@ -93,9 +93,9 @@ public static class SensorObservations
 
     public static bool Satisfies(this SensorObservation o, Direction direction, double minRSquared = 0.5) => direction switch
     {
-        Direction.High => o.AboveNormal,
-        Direction.Low => o.BelowNormal,
-        Direction.Normal => !o.AboveNormal && !o.BelowNormal,
+        Direction.High => !double.IsNaN(o.CurrentValue) && o.AboveNormal,
+        Direction.Low => !double.IsNaN(o.CurrentValue) && o.BelowNormal,
+        Direction.Normal => !double.IsNaN(o.CurrentValue) && !o.AboveNormal && !o.BelowNormal,
         Direction.Rising => o.Trend is { SlopePerHour: > 0 } t && t.RSquared >= minRSquared,
         Direction.Falling => o.Trend is { SlopePerHour: < 0 } t && t.RSquared >= minRSquared,
         Direction.Spike => o.RecentSpikes >= 3,
@@ -113,6 +113,13 @@ public static class SensorObservations
         Anomaly spike, IReadOnlyList<SensorReading> readings, Dictionary<DateTime, int> indexByTime, ObservationOptions options)
     {
         if (!indexByTime.TryGetValue(spike.Timestamp, out var index))
+        {
+            return false;
+        }
+
+        // Spikes at the edges of the log have too little context to be judged isolated.
+        const int MinNeighboursPerSide = 3;
+        if (index < MinNeighboursPerSide || readings.Count - 1 - index < MinNeighboursPerSide)
         {
             return false;
         }
