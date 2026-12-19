@@ -40,6 +40,44 @@ public static class SensorCsv
 
     public static IReadOnlyList<SensorReading> Read(TextReader text)
     {
+        var readings = new List<SensorReading>();
+        ReadInto(text, readings.Add);
+        return readings;
+    }
+
+    /// <summary>Loads straight into one time-ordered list per engine, so no second copy of the log is ever held.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> ReadByEngine(string path)
+    {
+        using var reader = new StreamReader(path);
+        return ReadByEngine(reader);
+    }
+
+    public static IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> ReadByEngine(TextReader text)
+    {
+        var lists = new Dictionary<string, List<SensorReading>>(StringComparer.Ordinal);
+        List<SensorReading>? last = null;
+        string? lastId = null;
+        ReadInto(text, r =>
+        {
+            // Rows of one engine usually come in runs, so skip the dictionary lookup for them.
+            if (!ReferenceEquals(r.EngineId, lastId))
+            {
+                if (!lists.TryGetValue(r.EngineId, out last))
+                {
+                    lists[r.EngineId] = last = [];
+                }
+
+                lastId = r.EngineId;
+            }
+
+            last!.Add(r);
+        });
+
+        return EngineLog.Finish(lists);
+    }
+
+    private static void ReadInto(TextReader text, Action<SensorReading> add)
+    {
         using var csv = CsvReader.Create(text, ReaderOptions, leaveOpen: true);
         if (csv.Headers.Count == 0)
         {
@@ -66,9 +104,9 @@ public static class SensorCsv
             throw new SensorLogFormatException(1, $"Missing column(s): {string.Join(", ", missing)}.");
         }
 
-        var readings = new List<SensorReading>();
         var expectedFields = csv.Headers.Count;
-        var previousEngineId = string.Empty;
+        // One string instance per engine instead of one per row.
+        var engineIds = new Dictionary<string, string>(StringComparer.Ordinal);
         while (csv.Read())
         {
             var line = (int)csv.LineNumber;
@@ -83,20 +121,15 @@ public static class SensorCsv
                 throw new SensorLogFormatException(line, "EngineId is empty.");
             }
 
-            // Consecutive rows nearly always share the engine; reuse the string instead of allocating per row.
-            if (engineId == previousEngineId)
+            if (!engineIds.TryGetValue(engineId, out var shared))
             {
-                engineId = previousEngineId;
-            }
-            else
-            {
-                previousEngineId = engineId;
+                engineIds[engineId] = shared = engineId;
             }
 
-            readings.Add(new SensorReading
+            add(new SensorReading
             {
                 Timestamp = ParseTimestamp(csv.GetString(index[0]), line),
-                EngineId = engineId,
+                EngineId = shared,
                 Rpm = ParseNumber(csv, index[2], Columns[2], line),
                 LoadPercent = ParseNumber(csv, index[3], Columns[3], line),
                 CoolantTempC = ParseNumber(csv, index[4], Columns[4], line),
@@ -108,8 +141,6 @@ public static class SensorCsv
                 FaultLabel = index[10] < 0 ? FaultType.None : ParseLabel(csv.GetString(index[10]), line),
             });
         }
-
-        return readings;
     }
 
     public static void Write(string path, IEnumerable<SensorReading> readings)

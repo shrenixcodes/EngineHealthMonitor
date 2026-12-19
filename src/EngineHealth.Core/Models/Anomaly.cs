@@ -22,6 +22,17 @@ public sealed record SensorSeries(string EngineId, Sensor Sensor, DateTime[] Tim
 {
     public int Count => Values.Length;
 
-    public static SensorSeries From(string engineId, Sensor sensor, IReadOnlyList<SensorReading> readings) =>
-        new(engineId, sensor, readings.Select(r => r.Timestamp).ToArray(), readings.Select(r => r.ValueOf(sensor)).ToArray());
+    public static SensorSeries From(string engineId, Sensor sensor, IReadOnlyList<SensorReading> readings)
+    {
+        var times = new DateTime[readings.Count];
+        var values = new double[readings.Count];
+        for (var i = 0; i < times.Length; i++)
+        {
+            var r = readings[i];
+            times[i] = r.Timestamp;
+            values[i] = r.ValueOf(sensor);
+        }
+
+        return new SensorSeries(engineId, sensor, times, values);
+    }
 }

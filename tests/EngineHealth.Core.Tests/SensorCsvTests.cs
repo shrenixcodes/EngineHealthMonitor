@@ -119,4 +119,73 @@ public class SensorCsvTests
 
         Assert.Same(rows[0].EngineId, rows[1].EngineId);
     }
+
+    [Fact]
+    public void ReadByEngine_GroupsEnginesInIdOrderAndSortsOutOfOrderRows()
+    {
+        var csv = $"""
+            {Header}
+            2025-03-03T00:02:00,GEN-02,1500,60,84,4.5,92,474,2.5,153,None
+            2025-03-03T00:01:00,GEN-01,1500,60,84,4.5,92,474,2.5,153,None
+            2025-03-03T00:00:00,GEN-01,1500,60,84,4.5,92,474,2.5,153,None
+            2025-03-03T00:00:00,GEN-02,1500,60,84,4.5,92,474,2.5,153,None
+            """;
+
+        var engines = SensorCsv.ReadByEngine(new StringReader(csv));
+
+        Assert.Equal(["GEN-01", "GEN-02"], engines.Keys);
+        Assert.Equal([new DateTime(2025, 3, 3, 0, 0, 0), new DateTime(2025, 3, 3, 0, 1, 0)], engines["GEN-01"].Select(r => r.Timestamp));
+        Assert.Equal(new DateTime(2025, 3, 3, 0, 0, 0), engines["GEN-02"][0].Timestamp);
+    }
+
+    [Fact]
+    public void ReadByEngine_KeepsFileOrderForDuplicateTimestamps()
+    {
+        var csv = $"""
+            {Header}
+            2025-03-03T00:05:00,GEN-01,1500,60,80,4.5,92,474,2.5,153,None
+            2025-03-03T00:00:00,GEN-01,1500,60,81,4.5,92,474,2.5,153,None
+            2025-03-03T00:00:00,GEN-01,1500,60,82,4.5,92,474,2.5,153,None
+            """;
+
+        var rows = SensorCsv.ReadByEngine(new StringReader(csv))["GEN-01"];
+
+        Assert.Equal([81.0, 82.0, 80.0], rows.Select(r => r.CoolantTempC));
+    }
+
+    [Fact]
+    public void ReadByEngine_BadNumber_ReportsLineNumber()
+    {
+        var csv = $"""
+            {Header}
+            2025-03-03T00:00:00,GEN-01,1500,60,84,4.5,92,474,2.5,153,None
+            2025-03-03T00:01:00,GEN-02,1500,sixty,84,4.5,92,474,2.5,153,None
+            """;
+
+        var ex = Assert.Throws<SensorLogFormatException>(() => SensorCsv.ReadByEngine(new StringReader(csv)));
+
+        Assert.Equal(3, ex.LineNumber);
+    }
+
+    [Fact]
+    public void ReadByEngine_MatchesFlatReadGroupedByEngine()
+    {
+        var buffer = new StringWriter();
+        SensorCsv.Write(buffer, SyntheticDataGenerator.Generate(new GeneratorOptions { EngineCount = 3, Days = 1, Seed = 5 }).Readings);
+
+        var direct = SensorCsv.ReadByEngine(new StringReader(buffer.ToString()));
+        var viaFlat = EngineLog.GroupByEngine(SensorCsv.Read(new StringReader(buffer.ToString())));
+
+        Assert.Equal(viaFlat.Keys, direct.Keys);
+        foreach (var id in direct.Keys)
+        {
+            Assert.Equal(viaFlat[id], direct[id]);
+        }
+    }
+
+    [Fact]
+    public void ReadByEngine_EmptyFile_Throws()
+    {
+        Assert.Throws<SensorLogFormatException>(() => SensorCsv.ReadByEngine(new StringReader("")));
+    }
 }
