@@ -6,10 +6,14 @@ using ScottPlot.WinForms;
 
 namespace EngineHealth.App.Ui;
 
+/// <summary>A built chart plus its info-level markers, which can be toggled without rebuilding.</summary>
+internal sealed record SensorChart(FormsPlot Chart, ScottPlot.Plottables.Markers? InfoMarkers);
+
 /// <summary>Builds one ScottPlot chart for a single sensor of a single engine.</summary>
 internal static class SensorChartFactory
 {
-    public static FormsPlot Create(EngineAnalysis engine, Sensor sensor, AnalysisResult result, bool showInfoAnomalies)
+    /// <param name="xs">The engine's reading timestamps as OADates, shared by every sensor chart.</param>
+    public static SensorChart Create(EngineAnalysis engine, Sensor sensor, AnalysisResult result, double[] xs, bool showInfoAnomalies)
     {
         var chart = new FormsPlot { Dock = DockStyle.Top, Height = 250 };
 
@@ -21,19 +25,18 @@ internal static class SensorChartFactory
         plot.Title($"{sensor.DisplayName()} ({sensor.Unit()})", size: 13);
         plot.Axes.DateTimeTicksBottom();
 
-        var xs = engine.Readings.Select(r => r.Timestamp.ToOADate()).ToArray();
         var ys = engine.Readings.Select(r => r.ValueOf(sensor)).ToArray();
         var signal = plot.Add.SignalXY(xs, ys, Theme.ChartLine);
         signal.LineWidth = 1;
 
         AddLimitLines(plot, result, sensor);
-        AddAnomalies(plot, engine, sensor, showInfoAnomalies);
+        var infoMarkers = AddAnomalies(plot, engine, sensor, showInfoAnomalies);
         AddProjection(plot, engine, sensor);
 
         // One shared legend sits above the charts instead; per-chart legends hide data.
         plot.HideLegend();
         plot.Axes.AutoScale();
-        return chart;
+        return new SensorChart(chart, infoMarkers);
     }
 
     private static void AddLimitLines(Plot plot, AnalysisResult result, Sensor sensor)
@@ -53,19 +56,19 @@ internal static class SensorChartFactory
         }
     }
 
-    private static void AddAnomalies(Plot plot, EngineAnalysis engine, Sensor sensor, bool showInfo)
+    private static ScottPlot.Plottables.Markers? AddAnomalies(Plot plot, EngineAnalysis engine, Sensor sensor, bool showInfo)
     {
         var forSensor = engine.Anomalies.Where(a => a.Sensor == sensor).ToList();
 
-        if (showInfo)
+        // Always added so the info checkbox only flips visibility instead of rebuilding charts.
+        ScottPlot.Plottables.Markers? infoMarkers = null;
+        var info = forSensor.Where(a => a.Severity == Severity.Info).ToList();
+        if (info.Count > 0)
         {
-            var info = forSensor.Where(a => a.Severity == Severity.Info).ToList();
-            if (info.Count > 0)
-            {
-                plot.Add.Markers(
-                    info.Select(a => a.Timestamp.ToOADate()).ToArray(), info.Select(a => a.Value).ToArray(),
-                    MarkerShape.FilledCircle, 4, Theme.ChartInfo);
-            }
+            infoMarkers = plot.Add.Markers(
+                info.Select(a => a.Timestamp.ToOADate()).ToArray(), info.Select(a => a.Value).ToArray(),
+                MarkerShape.FilledCircle, 4, Theme.ChartInfo);
+            infoMarkers.IsVisible = showInfo;
         }
 
         var alarms = forSensor.Where(a => a.Severity >= Severity.Warning).ToList();
@@ -75,6 +78,8 @@ internal static class SensorChartFactory
                 alarms.Select(a => a.Timestamp.ToOADate()).ToArray(), alarms.Select(a => a.Value).ToArray(),
                 MarkerShape.FilledCircle, 6, Theme.ChartAnomaly);
         }
+
+        return infoMarkers;
     }
 
     private static void AddProjection(Plot plot, EngineAnalysis engine, Sensor sensor)

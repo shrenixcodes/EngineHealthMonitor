@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
@@ -8,12 +9,23 @@ using EngineHealth.Core.Evaluation;
 using EngineHealth.Core.Models;
 using EngineHealth.Core.Reporting;
 using EngineHealth.Core.Rules;
+using ScottPlot.WinForms;
 
 namespace EngineHealth.App;
 
 internal sealed class MainForm : Form
 {
     private const string AppName = "Engine Health Monitor";
+
+    private const string EvaluationNote =
+        "Scored against the FaultLabel column (ground truth from the generator; detection never reads it). " +
+        "Each cell: faults detected / fault episodes, then the mean time from fault onset to the first alarm. " +
+        "An alarm is a Warning or Critical anomaly on a sensor that fault physically affects. " +
+        "False-positive rate = share of healthy engine-minutes with at least one alarm.";
+
+    private const string NoLabelsNote =
+        "This log has no FaultLabel ground truth (or no labelled faults), so detector accuracy can't be scored. " +
+        "Generate sample data to see the evaluation.";
 
     // Monitored channels first, operating conditions last.
     private static readonly Sensor[] ChartOrder = [.. Sensors.Monitored, Sensor.LoadPercent, Sensor.Rpm];
@@ -58,9 +70,15 @@ internal sealed class MainForm : Form
     private readonly DataGridView _evaluationGrid = Theme.CreateGrid();
     private readonly Label _evaluationNote = new() { Dock = DockStyle.Top, AutoSize = false, Height = 70, ForeColor = Theme.MutedText, Padding = new Padding(4, 8, 4, 0) };
 
+    private readonly CancellationTokenSource _closing = new();
+    private readonly System.Windows.Forms.Timer _chartTimer = new() { Interval = 120 };
+    private readonly List<(FormsPlot Chart, ScottPlot.Plottables.Markers Markers)> _infoCharts = [];
+
     private IReadOnlyList<SensorReading>? _readings;
     private string? _sourcePath;
     private AnalysisResult? _result;
+    private string? _summary;
+    private bool _busy;
 
     public MainForm(string? startupFile = null)
     {
@@ -119,7 +137,7 @@ internal sealed class MainForm : Form
         Controls.Add(BuildMenu());
 
         // SplitterDistance must be set after the container has its real size.
-        Load += (_, _) => split.SplitterDistance = LogicalToDeviceUnits(240);
+        Load += (_, _) => SetSplitterDistance(split, LogicalToDeviceUnits(240));
     }
 
     private MenuStrip BuildMenu()
@@ -219,7 +237,20 @@ internal sealed class MainForm : Form
         split.Panel2.Controls.Add(_diagnosisDetail);
         split.Panel2.Padding = new Padding(12);
         split.Panel2.BackColor = Theme.Surface;
-        Load += (_, _) => split.SplitterDistance = split.Height * 2 / 5;
+
+        // The tab isn't visible at Load, so wait until the split gets a real height.
+        void OnFirstSize(object? sender, EventArgs e)
+        {
+            if (split.Height <= 100)
+            {
+                return;
+            }
+
+            split.SizeChanged -= OnFirstSize;
+            SetSplitterDistance(split, split.Height * 2 / 5);
+        }
+
+        split.SizeChanged += OnFirstSize;
 
         var page = new TabPage("Troubleshooting") { BackColor = Theme.Surface };
         page.Controls.Add(split);
@@ -259,11 +290,7 @@ internal sealed class MainForm : Form
 
         _evaluationGrid.Columns.Add("Overall", "Overall detection");
         _evaluationGrid.Columns.Add("Fpr", "False-positive rate");
-        _evaluationNote.Text =
-            "Scored against the FaultLabel column (ground truth from the generator; detection never reads it). " +
-            "Each cell: faults detected / fault episodes, then the mean time from fault onset to the first alarm. " +
-            "An alarm is a Warning or Critical anomaly on a sensor that fault physically affects. " +
-            "False-positive rate = share of healthy engine-minutes with at least one alarm.";
+        _evaluationNote.Text = EvaluationNote;
 
         var page = new TabPage("Evaluation") { BackColor = Theme.Surface };
         page.Controls.Add(_evaluationGrid);
@@ -275,23 +302,28 @@ internal sealed class MainForm : Form
     {
         _openItem.Click += async (_, _) => await OpenCsvAsync();
         _generateItem.Click += async (_, _) => await GenerateSampleDataAsync();
-        _reloadItem.Click += async (_, _) => await RunGuardedAsync(AnalyzeAsync);
+        _reloadItem.Click += async (_, _) => await RunGuardedAsync(ReanalyzeAsync);
         _exportItem.Click += async (_, _) => await ExportReportAsync();
         _engineList.SelectedIndexChanged += (_, _) => ShowSelectedEngine();
-        _showInfo.CheckedChanged += (_, _) => RenderCharts();
+        _chartTimer.Tick += (_, _) =>
+        {
+            _chartTimer.Stop();
+            RenderCharts();
+        };
+        _showInfo.CheckedChanged += (_, _) => ApplyInfoVisibility();
         _diagnosisGrid.SelectionChanged += (_, _) => ShowSelectedDiagnosis();
         _predictionGrid.CellDoubleClick += (_, e) => OpenPredictionRow(e.RowIndex);
 
         DragEnter += (_, e) =>
         {
-            if (e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files && files[0].EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+            if (!_busy && e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files && files[0].EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
             {
                 e.Effect = DragDropEffects.Copy;
             }
         };
         DragDrop += async (_, e) =>
         {
-            if (e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files)
+            if (!_busy && e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files)
             {
                 await LoadAndAnalyzeAsync(files[0]);
             }
@@ -302,6 +334,11 @@ internal sealed class MainForm : Form
 
     private async Task OpenCsvAsync()
     {
+        if (_busy)
+        {
+            return;
+        }
+
         using var dialog = new OpenFileDialog
         {
             Title = "Open engine sensor log",
@@ -317,6 +354,11 @@ internal sealed class MainForm : Form
 
     private async Task GenerateSampleDataAsync()
     {
+        if (_busy)
+        {
+            return;
+        }
+
         using var options = new GenerateDataDialog();
         if (options.ShowDialog(this) != DialogResult.OK)
         {
@@ -337,21 +379,45 @@ internal sealed class MainForm : Form
 
         var generatorOptions = options.Options;
         var path = save.FileName;
-        var generated = await RunGuardedAsync(async () =>
+
+        // One guarded operation end to end, so menus stay locked between generating and analysing.
+        await RunGuardedAsync(async () =>
         {
             SetBusy($"Generating {generatorOptions.EngineCount} engines × {generatorOptions.Days} days…");
-            await Task.Run(() => SensorCsv.Write(path, SyntheticDataGenerator.Generate(generatorOptions).Readings));
-        });
+            try
+            {
+                await Task.Run(() => SensorCsv.Write(path, SyntheticDataGenerator.Generate(generatorOptions).Readings));
+            }
+            catch
+            {
+                TryDelete(path);
+                throw;
+            }
 
-        if (generated)
+            if (Abandoned)
+            {
+                return;
+            }
+
+            await LoadAndAnalyzeCoreAsync(path);
+        });
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
         {
-            await LoadAndAnalyzeAsync(path);
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a half-written file we can't remove is not worth a second error.
         }
     }
 
     private async Task ExportReportAsync()
     {
-        if (_result is not { } result)
+        if (_busy || _result is not { } result)
         {
             return;
         }
@@ -381,16 +447,29 @@ internal sealed class MainForm : Form
             });
         });
 
-        if (exported && MessageBox.Show(this, $"Report saved:\n\n{htmlPath}\n{csvPath}\n\nOpen the report now?", AppName,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        if (!exported || Abandoned)
         {
-            Process.Start(new ProcessStartInfo(htmlPath) { UseShellExecute = true });
+            return;
         }
 
         _status.Text = $"Report written to {dialog.SelectedPath}";
+        if (MessageBox.Show(this, $"Report saved:\n\n{htmlPath}\n{csvPath}\n\nOpen the report now?", AppName,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(htmlPath) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                ShowError("The report was saved but could not be opened.", ex.Message);
+            }
+        }
     }
 
-    private Task LoadAndAnalyzeAsync(string path) => RunGuardedAsync(async () =>
+    private Task LoadAndAnalyzeAsync(string path) => RunGuardedAsync(() => LoadAndAnalyzeCoreAsync(path));
+
+    private async Task LoadAndAnalyzeCoreAsync(string path)
     {
         SetBusy($"Loading {Path.GetFileName(path)}…");
         IReadOnlyList<SensorReading> readings;
@@ -400,7 +479,16 @@ internal sealed class MainForm : Form
         }
         catch (SensorLogFormatException ex)
         {
-            ShowError("This file could not be read as an engine log.", $"{Path.GetFileName(path)}\n\n{ex.Message}");
+            if (!Abandoned)
+            {
+                ShowError("This file could not be read as an engine log.", $"{Path.GetFileName(path)}\n\n{ex.Message}");
+            }
+
+            return;
+        }
+
+        if (Abandoned)
+        {
             return;
         }
 
@@ -410,40 +498,70 @@ internal sealed class MainForm : Form
             return;
         }
 
-        _readings = readings;
-        _sourcePath = path;
-        await AnalyzeAsync();
-    });
+        var result = await AnalyzeAsync(readings, path);
+        if (!Abandoned)
+        {
+            ShowResult(readings, path, result);
+        }
+    }
 
-    private async Task AnalyzeAsync()
+    private async Task ReanalyzeAsync()
     {
-        if (_readings is not { } readings)
+        if (_readings is not { } readings || _sourcePath is not { } path)
         {
             return;
         }
 
-        // Config is re-read on every run, so edits to the rules folder apply on F5.
-        var limits = ConfigFiles.LoadLimits();
-        var rules = ConfigFiles.LoadRules();
+        var result = await AnalyzeAsync(readings, path);
+        if (!Abandoned)
+        {
+            ShowResult(readings, path, result);
+        }
+    }
 
+    private async Task<AnalysisResult> AnalyzeAsync(IReadOnlyList<SensorReading> readings, string path)
+    {
         var progress = new Progress<AnalysisProgress>(p =>
         {
+            if (Abandoned)
+            {
+                return;
+            }
+
             _status.Text = $"{p.Stage}…";
             _progress.Value = Math.Clamp((int)(p.Fraction * 100), 0, 100);
         });
 
-        SetBusy("Analysing…");
-        var result = await Task.Run(() => new EngineAnalyzer(limits, rules).Analyze(readings, progress));
-        ShowResult(result);
+        SetBusy($"Analysing {Path.GetFileName(path)}…");
+        var token = _closing.Token;
+
+        // Config is re-read on every run, so edits to the rules folder apply on F5.
+        return await Task.Run(() =>
+        {
+            var limits = ConfigFiles.LoadLimits();
+            var rules = ConfigFiles.LoadRules();
+            return new EngineAnalyzer(limits, rules).Analyze(readings, progress, token);
+        }, token);
     }
+
+    private bool Abandoned => IsDisposed || _closing.IsCancellationRequested;
 
     /// <summary>Runs a command with the UI locked, turning expected failures into friendly dialogs.</summary>
     private async Task<bool> RunGuardedAsync(Func<Task> action)
     {
+        if (_busy)
+        {
+            return false;
+        }
+
         try
         {
             await action();
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            // The window was closed mid-analysis; nothing to report.
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -453,19 +571,44 @@ internal sealed class MainForm : Form
         {
             ShowError("The configuration in the rules folder is not valid.", $"{ConfigFiles.RulesDirectory}\n\n{ex.Message}");
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowError("Something went wrong.", ex.Message);
+        }
         finally
         {
-            SetIdle();
+            if (!IsDisposed)
+            {
+                SetIdle();
+            }
         }
 
         return false;
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (!e.Cancel)
+        {
+            _closing.Cancel();
+            _chartTimer.Stop();
+        }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        base.OnFormClosed(e);
+        _chartTimer.Dispose();
+    }
+
     // ───────────────────────────── Views ──────────────────────────────
 
-    private void ShowResult(AnalysisResult result)
+    private void ShowResult(IReadOnlyList<SensorReading> readings, string path, AnalysisResult result)
     {
         var previousEngine = _engineList.SelectedEngine?.EngineId;
+        _readings = readings;
+        _sourcePath = path;
         _result = result;
         _reloadItem.Enabled = true;
 
@@ -482,9 +625,14 @@ internal sealed class MainForm : Form
         _engineList.SelectedIndex = select >= 0 ? select : 0;
         _engineList.Focus();
 
+        // A new result renders right away rather than waiting for the selection debounce.
+        _chartTimer.Stop();
+        RenderCharts();
+
         var alarms = result.AllAnomalies.Count(a => a.Severity >= Severity.Warning);
-        _status.Text = $"{result.Engines.Count} engines · {_readings!.Count:N0} readings · {alarms:N0} alarms · " +
-                       $"{result.Engines.Sum(e => e.Diagnoses.Count)} findings · {result.Engines.Sum(e => e.Predictions.Count)} predictions";
+        _summary = $"{result.Engines.Count} engines · {readings.Count:N0} readings · {alarms:N0} alarms · " +
+                   $"{result.Engines.Sum(e => e.Diagnoses.Count)} findings · {result.Engines.Sum(e => e.Predictions.Count)} predictions";
+        _status.Text = _summary;
     }
 
     private void ShowSelectedEngine()
@@ -507,7 +655,9 @@ internal sealed class MainForm : Form
         _engineOutlook.Text = soonest?.Summary ?? "No sensor is trending towards a critical limit.";
         _engineOutlook.ForeColor = soonest is null ? Theme.Good : soonest.HoursToCritical < 48 ? Theme.Poor : Theme.Degraded;
 
-        RenderCharts();
+        // Held arrow keys fire many selection changes; only the last one rebuilds charts.
+        _chartTimer.Stop();
+        _chartTimer.Start();
         FillDiagnoses(engine);
     }
 
@@ -520,23 +670,43 @@ internal sealed class MainForm : Form
 
         var scroll = _chartPanel.AutoScrollPosition;
         _chartPanel.SuspendLayout();
-        foreach (Control old in _chartPanel.Controls)
+
+        // Dispose removes a control from the collection, so snapshot before disposing.
+        var old = _chartPanel.Controls.Cast<Control>().ToArray();
+        _chartPanel.Controls.Clear();
+        foreach (var control in old)
         {
-            old.Dispose();
+            control.Dispose();
         }
 
-        _chartPanel.Controls.Clear();
+        _infoCharts.Clear();
+        var xs = engine.Readings.Select(r => r.Timestamp.ToOADate()).ToArray();
 
         // Dock=Top stacks the most recently added control on top, so add in reverse.
         foreach (var sensor in ChartOrder.Reverse())
         {
-            _chartPanel.Controls.Add(SensorChartFactory.Create(engine, sensor, _result, _showInfo.Checked));
+            var built = SensorChartFactory.Create(engine, sensor, _result, xs, _showInfo.Checked);
+            if (built.InfoMarkers is { } markers)
+            {
+                _infoCharts.Add((built.Chart, markers));
+            }
+
+            _chartPanel.Controls.Add(built.Chart);
         }
 
         _chartPanel.ResumeLayout();
         _chartPanel.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
         _emptyState.Visible = false;
         _chartPanel.Visible = true;
+    }
+
+    private void ApplyInfoVisibility()
+    {
+        foreach (var (chart, markers) in _infoCharts)
+        {
+            markers.IsVisible = _showInfo.Checked;
+            chart.Refresh();
+        }
     }
 
     private void FillDiagnoses(EngineAnalysis engine)
@@ -646,10 +816,11 @@ internal sealed class MainForm : Form
         _evaluationGrid.Rows.Clear();
         if (!report.HasLabels)
         {
-            _evaluationNote.Text = "This log has no FaultLabel ground truth (or no labelled faults), so detector accuracy can't be scored. " +
-                                   "Generate sample data to see the evaluation.";
+            _evaluationNote.Text = NoLabelsNote;
             return;
         }
+
+        _evaluationNote.Text = EvaluationNote;
 
         foreach (var detector in report.Detectors.OrderBy(d => d.DetectorName == DetectorEvaluator.CombinedName))
         {
@@ -695,8 +866,21 @@ internal sealed class MainForm : Form
 
     // ───────────────────────────── Helpers ────────────────────────────
 
+    private static void SetSplitterDistance(SplitContainer split, int desired)
+    {
+        var size = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
+        var max = size - split.Panel2MinSize - split.SplitterWidth;
+        if (max < split.Panel1MinSize)
+        {
+            return;
+        }
+
+        split.SplitterDistance = Math.Clamp(desired, split.Panel1MinSize, max);
+    }
+
     private void SetBusy(string message)
     {
+        _busy = true;
         _status.Text = message;
         _progress.Value = 0;
         _progress.Visible = true;
@@ -706,19 +890,22 @@ internal sealed class MainForm : Form
 
     private void SetIdle()
     {
+        _busy = false;
         _progress.Visible = false;
         _openItem.Enabled = _generateItem.Enabled = true;
         _reloadItem.Enabled = _readings is not null;
         _exportItem.Enabled = _result is not null;
         UseWaitCursor = false;
-        if (_result is null)
-        {
-            _status.Text = "Ready";
-        }
+        _status.Text = _summary ?? "Ready";
     }
 
-    private void ShowError(string headline, string details) =>
-        MessageBox.Show(this, $"{headline}\n\n{details}", AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    private void ShowError(string headline, string details)
+    {
+        if (!IsDisposed)
+        {
+            MessageBox.Show(this, $"{headline}\n\n{details}", AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
 
     private void ShowAbout()
     {
