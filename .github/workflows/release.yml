@@ -5,12 +5,14 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write # needed to create the GitHub Release and upload assets
+  contents: read
 
 jobs:
   publish:
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # needed to create the GitHub Release and upload assets
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,4 +44,13 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/*).FullName --title "EngineHealthMonitor $env:GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $assets = (Get-ChildItem dist/*).FullName
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets --clobber
+          } else {
+            gh release create $tag $assets --title "EngineHealthMonitor $tag" --generate-notes
+          }
