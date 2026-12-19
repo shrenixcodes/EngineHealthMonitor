@@ -33,6 +33,14 @@ internal sealed class MainForm : Form
     private readonly ToolStripMenuItem _openItem = new("&Open CSV…", null, null, Keys.Control | Keys.O);
     private readonly ToolStripMenuItem _generateItem = new("&Generate sample data…", null, null, Keys.Control | Keys.G);
     private readonly ToolStripMenuItem _reloadItem = new("&Re-run analysis", null, null, Keys.F5) { Enabled = false };
+    private readonly ToolStripMenuItem _lowResourceItem = new("&Low-resource mode (skip ML.NET detector)")
+    {
+        CheckOnClick = true,
+
+        // On by default on weak PCs; the ML.NET detector is about three quarters of the analysis CPU.
+        Checked = AnalysisOptions.IsLowEndMachine,
+        ToolTipText = "Uses the z-score and limit detectors only. Much less CPU; fault detection is unchanged on the sample fleets.",
+    };
     private readonly ToolStripMenuItem _exportItem = new("&Export report…", null, null, Keys.Control | Keys.E) { Enabled = false };
     private readonly ToolStripStatusLabel _status = new("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripProgressBar _progress = new() { Visible = false, Width = 220 };
@@ -72,9 +80,14 @@ internal sealed class MainForm : Form
 
     private readonly CancellationTokenSource _closing = new();
     private readonly System.Windows.Forms.Timer _chartTimer = new() { Interval = 120 };
-    private readonly List<(FormsPlot Chart, ScottPlot.Plottables.Markers Markers)> _infoCharts = [];
+    // Created once and refilled for each engine; null until the dashboard is first shown.
+    private FormsPlot[]? _charts;
 
-    private IReadOnlyList<SensorReading>? _readings;
+    // Set when charts are out of date but nobody can see them (other tab, minimised window).
+    private bool _chartsDirty;
+
+    // The loaded log, one time-ordered list per engine. The analysis result shares these lists.
+    private IReadOnlyDictionary<string, IReadOnlyList<SensorReading>>? _engines;
     private string? _sourcePath;
     private AnalysisResult? _result;
     private string? _summary;
@@ -149,6 +162,7 @@ internal sealed class MainForm : Form
             _generateItem,
             new ToolStripSeparator(),
             _reloadItem,
+            _lowResourceItem,
             _exportItem,
             new ToolStripSeparator(),
             new ToolStripMenuItem("E&xit", null, (_, _) => Close()),
@@ -310,7 +324,10 @@ internal sealed class MainForm : Form
             _chartTimer.Stop();
             RenderCharts();
         };
-        _showInfo.CheckedChanged += (_, _) => ApplyInfoVisibility();
+        _showInfo.CheckedChanged += (_, _) => RenderCharts();
+        _lowResourceItem.CheckedChanged += async (_, _) => await RunGuardedAsync(ReanalyzeAsync);
+        _tabs.SelectedIndexChanged += (_, _) => RenderChartsIfDirty();
+        Resize += (_, _) => RenderChartsIfDirty();
         _diagnosisGrid.SelectionChanged += (_, _) => ShowSelectedDiagnosis();
         _predictionGrid.CellDoubleClick += (_, e) => OpenPredictionRow(e.RowIndex);
 
@@ -386,7 +403,8 @@ internal sealed class MainForm : Form
             SetBusy($"Generating {generatorOptions.EngineCount} engines × {generatorOptions.Days} days…");
             try
             {
-                await Task.Run(() => SensorCsv.Write(path, SyntheticDataGenerator.Generate(generatorOptions).Readings));
+                // Streamed straight to disk, so even a 20-engine × 60-day fleet never sits in memory.
+                await Task.Run(() => SensorCsv.Write(path, SyntheticDataGenerator.Stream(generatorOptions).Readings));
             }
             catch
             {
@@ -472,10 +490,14 @@ internal sealed class MainForm : Form
     private async Task LoadAndAnalyzeCoreAsync(string path)
     {
         SetBusy($"Loading {Path.GetFileName(path)}…");
-        IReadOnlyList<SensorReading> readings;
+
+        // Let go of the previous log before reading the next, so both are never in memory at once.
+        ReleaseResult();
+
+        IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines;
         try
         {
-            readings = await Task.Run(() => SensorCsv.Read(path));
+            engines = await Task.Run(() => SensorCsv.ReadByEngine(path));
         }
         catch (SensorLogFormatException ex)
         {
@@ -492,34 +514,34 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (readings.Count == 0)
+        if (engines.Count == 0)
         {
             ShowError("This file contains no readings.", $"{Path.GetFileName(path)} has a header row but no data rows.");
             return;
         }
 
-        var result = await AnalyzeAsync(readings, path);
+        var result = await AnalyzeAsync(engines, path);
         if (!Abandoned)
         {
-            ShowResult(readings, path, result);
+            ShowResult(engines, path, result);
         }
     }
 
     private async Task ReanalyzeAsync()
     {
-        if (_readings is not { } readings || _sourcePath is not { } path)
+        if (_engines is not { } engines || _sourcePath is not { } path)
         {
             return;
         }
 
-        var result = await AnalyzeAsync(readings, path);
+        var result = await AnalyzeAsync(engines, path);
         if (!Abandoned)
         {
-            ShowResult(readings, path, result);
+            ShowResult(engines, path, result);
         }
     }
 
-    private async Task<AnalysisResult> AnalyzeAsync(IReadOnlyList<SensorReading> readings, string path)
+    private async Task<AnalysisResult> AnalyzeAsync(IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines, string path)
     {
         var progress = new Progress<AnalysisProgress>(p =>
         {
@@ -534,13 +556,15 @@ internal sealed class MainForm : Form
 
         SetBusy($"Analysing {Path.GetFileName(path)}…");
         var token = _closing.Token;
+        var lowResource = _lowResourceItem.Checked;
 
         // Config is re-read on every run, so edits to the rules folder apply on F5.
         return await Task.Run(() =>
         {
             var limits = ConfigFiles.LoadLimits();
             var rules = ConfigFiles.LoadRules();
-            return new EngineAnalyzer(limits, rules).Analyze(readings, progress, token);
+            var options = new AnalysisOptions { UseMlNetSpikeDetector = !lowResource };
+            return new EngineAnalyzer(limits, rules, options).Analyze(engines, progress, token);
         }, token);
     }
 
@@ -604,10 +628,10 @@ internal sealed class MainForm : Form
 
     // ───────────────────────────── Views ──────────────────────────────
 
-    private void ShowResult(IReadOnlyList<SensorReading> readings, string path, AnalysisResult result)
+    private void ShowResult(IReadOnlyDictionary<string, IReadOnlyList<SensorReading>> engines, string path, AnalysisResult result)
     {
         var previousEngine = _engineList.SelectedEngine?.EngineId;
-        _readings = readings;
+        _engines = engines;
         _sourcePath = path;
         _result = result;
         _reloadItem.Enabled = true;
@@ -630,9 +654,40 @@ internal sealed class MainForm : Form
         RenderCharts();
 
         var alarms = result.AllAnomalies.Count(a => a.Severity >= Severity.Warning);
-        _summary = $"{result.Engines.Count} engines · {readings.Count:N0} readings · {alarms:N0} alarms · " +
-                   $"{result.Engines.Sum(e => e.Diagnoses.Count)} findings · {result.Engines.Sum(e => e.Predictions.Count)} predictions";
+        var readingCount = engines.Values.Sum(list => list.Count);
+        _summary = $"{result.Engines.Count} engines · {readingCount:N0} readings · {alarms:N0} alarms · " +
+                   $"{result.Engines.Sum(e => e.Diagnoses.Count)} findings · {result.Engines.Sum(e => e.Predictions.Count)} predictions" +
+                   (result.Options.UseMlNetSpikeDetector ? "" : " · low-resource mode");
         _status.Text = _summary;
+
+        // The previous result was large and short-lived; hand its memory back to Windows once,
+        // instead of letting the process keep a high-water mark on a low-RAM machine.
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+    }
+
+    /// <summary>Drops the current result and everything that references it (charts, lists, grids).</summary>
+    private void ReleaseResult()
+    {
+        _chartTimer.Stop();
+        if (_charts is not null)
+        {
+            foreach (var chart in _charts)
+            {
+                chart.Plot.Clear();
+            }
+        }
+
+        _engineList.Items.Clear();
+        _diagnosisGrid.Rows.Clear();
+        _diagnosisDetail.Clear();
+        _predictionGrid.Rows.Clear();
+        _evaluationGrid.Rows.Clear();
+        _result = null;
+        _engines = null;
+        _summary = null;
+        Text = AppName;
+        ShowEmptyState();
     }
 
     private void ShowSelectedEngine()
@@ -668,44 +723,47 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var scroll = _chartPanel.AutoScrollPosition;
-        _chartPanel.SuspendLayout();
-
-        // Dispose removes a control from the collection, so snapshot before disposing.
-        var old = _chartPanel.Controls.Cast<Control>().ToArray();
-        _chartPanel.Controls.Clear();
-        foreach (var control in old)
+        // Building charts nobody can see is wasted CPU; do it when the dashboard comes back.
+        if (_tabs.SelectedIndex != 0 || WindowState == FormWindowState.Minimized)
         {
-            control.Dispose();
+            _chartsDirty = true;
+            return;
         }
 
-        _infoCharts.Clear();
-        var xs = engine.Readings.Select(r => r.Timestamp.ToOADate()).ToArray();
-
-        // Dock=Top stacks the most recently added control on top, so add in reverse.
-        foreach (var sensor in ChartOrder.Reverse())
+        _chartsDirty = false;
+        _chartPanel.SuspendLayout();
+        if (_charts is null)
         {
-            var built = SensorChartFactory.Create(engine, sensor, _result, xs, _showInfo.Checked);
-            if (built.InfoMarkers is { } markers)
-            {
-                _infoCharts.Add((built.Chart, markers));
-            }
+            _charts = ChartOrder.Select(_ => SensorChartFactory.CreateEmpty()).ToArray();
 
-            _chartPanel.Controls.Add(built.Chart);
+            // Dock=Top stacks the most recently added control on top, so add in reverse.
+            foreach (var chart in _charts.Reverse())
+            {
+                _chartPanel.Controls.Add(chart);
+            }
+        }
+
+        var xs = new double[engine.Readings.Count];
+        for (var i = 0; i < xs.Length; i++)
+        {
+            xs[i] = engine.Readings[i].Timestamp.ToOADate();
+        }
+
+        for (var i = 0; i < ChartOrder.Length; i++)
+        {
+            SensorChartFactory.Populate(_charts[i], engine, ChartOrder[i], _result, xs, _showInfo.Checked);
         }
 
         _chartPanel.ResumeLayout();
-        _chartPanel.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
         _emptyState.Visible = false;
         _chartPanel.Visible = true;
     }
 
-    private void ApplyInfoVisibility()
+    private void RenderChartsIfDirty()
     {
-        foreach (var (chart, markers) in _infoCharts)
+        if (_chartsDirty)
         {
-            markers.IsVisible = _showInfo.Checked;
-            chart.Refresh();
+            RenderCharts();
         }
     }
 
@@ -884,7 +942,7 @@ internal sealed class MainForm : Form
         _status.Text = message;
         _progress.Value = 0;
         _progress.Visible = true;
-        _openItem.Enabled = _generateItem.Enabled = _reloadItem.Enabled = _exportItem.Enabled = false;
+        _openItem.Enabled = _generateItem.Enabled = _reloadItem.Enabled = _exportItem.Enabled = _lowResourceItem.Enabled = false;
         UseWaitCursor = true;
     }
 
@@ -892,8 +950,8 @@ internal sealed class MainForm : Form
     {
         _busy = false;
         _progress.Visible = false;
-        _openItem.Enabled = _generateItem.Enabled = true;
-        _reloadItem.Enabled = _readings is not null;
+        _openItem.Enabled = _generateItem.Enabled = _lowResourceItem.Enabled = true;
+        _reloadItem.Enabled = _engines is not null;
         _exportItem.Enabled = _result is not null;
         UseWaitCursor = false;
         _status.Text = _summary ?? "Ready";
