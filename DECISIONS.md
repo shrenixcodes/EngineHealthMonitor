@@ -112,3 +112,15 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
 - **The report is fully self-contained:** inline CSS, no scripts, fonts or external links, and
   a print stylesheet so it can be saved as PDF from a browser.
 - **`anomalies.csv` is written with a UTF-8 BOM** so Excel shows units such as °C correctly.
+
+## Build and release
+
+- **Single-file publish bundles native libraries** (`IncludeNativeLibrariesForSelfExtract`)
+  and is compressed when self-contained, so the brief's exact `dotnet publish` command gives
+  one runnable exe (~100 MB, mostly the .NET runtime, WinForms, SkiaSharp and ML.NET).
+  WinForms does not support trimming, so the size is not reduced further.
+- **A `win-x64` publish profile** mirrors that command for Visual Studio users.
+- **Workflow actions are pinned to commit SHAs** (with the version in a comment), and the CI
+  token is read-only. The release workflow is the only one with `contents: write`, and it
+  creates the release with the GitHub CLI instead of a third-party action. It attaches the bare
+  exe and a zip with the exe, the editable `rules/` folder and the sample logs.
