@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using EngineHealth.App.Ui;
@@ -5,6 +6,7 @@ using EngineHealth.Core.Analysis;
 using EngineHealth.Core.Data;
 using EngineHealth.Core.Evaluation;
 using EngineHealth.Core.Models;
+using EngineHealth.Core.Reporting;
 using EngineHealth.Core.Rules;
 
 namespace EngineHealth.App;
@@ -19,6 +21,7 @@ internal sealed class MainForm : Form
     private readonly ToolStripMenuItem _openItem = new("&Open CSV…", null, null, Keys.Control | Keys.O);
     private readonly ToolStripMenuItem _generateItem = new("&Generate sample data…", null, null, Keys.Control | Keys.G);
     private readonly ToolStripMenuItem _reloadItem = new("&Re-run analysis", null, null, Keys.F5) { Enabled = false };
+    private readonly ToolStripMenuItem _exportItem = new("&Export report…", null, null, Keys.Control | Keys.E) { Enabled = false };
     private readonly ToolStripStatusLabel _status = new("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripProgressBar _progress = new() { Visible = false, Width = 220 };
 
@@ -128,6 +131,7 @@ internal sealed class MainForm : Form
             _generateItem,
             new ToolStripSeparator(),
             _reloadItem,
+            _exportItem,
             new ToolStripSeparator(),
             new ToolStripMenuItem("E&xit", null, (_, _) => Close()),
         ]);
@@ -272,6 +276,7 @@ internal sealed class MainForm : Form
         _openItem.Click += async (_, _) => await OpenCsvAsync();
         _generateItem.Click += async (_, _) => await GenerateSampleDataAsync();
         _reloadItem.Click += async (_, _) => await RunGuardedAsync(AnalyzeAsync);
+        _exportItem.Click += async (_, _) => await ExportReportAsync();
         _engineList.SelectedIndexChanged += (_, _) => ShowSelectedEngine();
         _showInfo.CheckedChanged += (_, _) => RenderCharts();
         _diagnosisGrid.SelectionChanged += (_, _) => ShowSelectedDiagnosis();
@@ -342,6 +347,47 @@ internal sealed class MainForm : Form
         {
             await LoadAndAnalyzeAsync(path);
         }
+    }
+
+    private async Task ExportReportAsync()
+    {
+        if (_result is not { } result)
+        {
+            return;
+        }
+
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = "Choose a folder for engine-health-report.html and anomalies.csv",
+            UseDescriptionForTitle = true,
+            InitialDirectory = Path.GetDirectoryName(_sourcePath) ?? "",
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var htmlPath = Path.Combine(dialog.SelectedPath, "engine-health-report.html");
+        var csvPath = Path.Combine(dialog.SelectedPath, "anomalies.csv");
+        var sourceName = Path.GetFileName(_sourcePath) ?? "engine log";
+
+        var exported = await RunGuardedAsync(async () =>
+        {
+            SetBusy("Writing report…");
+            await Task.Run(() =>
+            {
+                HtmlReportWriter.Write(htmlPath, result, sourceName, DateTime.Now);
+                AnomalyCsvWriter.Write(csvPath, result.AllAnomalies);
+            });
+        });
+
+        if (exported && MessageBox.Show(this, $"Report saved:\n\n{htmlPath}\n{csvPath}\n\nOpen the report now?", AppName,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        {
+            Process.Start(new ProcessStartInfo(htmlPath) { UseShellExecute = true });
+        }
+
+        _status.Text = $"Report written to {dialog.SelectedPath}";
     }
 
     private Task LoadAndAnalyzeAsync(string path) => RunGuardedAsync(async () =>
@@ -654,7 +700,7 @@ internal sealed class MainForm : Form
         _status.Text = message;
         _progress.Value = 0;
         _progress.Visible = true;
-        _openItem.Enabled = _generateItem.Enabled = _reloadItem.Enabled = false;
+        _openItem.Enabled = _generateItem.Enabled = _reloadItem.Enabled = _exportItem.Enabled = false;
         UseWaitCursor = true;
     }
 
@@ -663,6 +709,7 @@ internal sealed class MainForm : Form
         _progress.Visible = false;
         _openItem.Enabled = _generateItem.Enabled = true;
         _reloadItem.Enabled = _readings is not null;
+        _exportItem.Enabled = _result is not null;
         UseWaitCursor = false;
         if (_result is null)
         {

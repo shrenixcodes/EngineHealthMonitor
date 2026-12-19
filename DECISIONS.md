@@ -100,3 +100,15 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
   planning view; the per-engine projection is drawn on the Dashboard charts.
 - **Extras that cost little:** a CSV path on the command line (or dropped on the exe or the
   window) opens at startup, and File › Re-run analysis (F5) re-reads the rules folder.
+
+## Reporting
+
+- **Export writes into a chosen folder** with fixed names, `engine-health-report.html` and
+  `anomalies.csv`, matching the brief and keeping the pair together.
+- **The HTML lists anomaly episodes, not raw anomalies.** A sensor sitting above its warning
+  limit raises one alarm per minute; grouping Warning+ alarms less than 10 minutes apart
+  turns thousands of rows into a short list of events. Every individual anomaly (including
+  Info) is in `anomalies.csv`.
+- **The report is fully self-contained:** inline CSS, no scripts, fonts or external links, and
+  a print stylesheet so it can be saved as PDF from a browser.
+- **`anomalies.csv` is written with a UTF-8 BOM** so Excel shows units such as °C correctly.
