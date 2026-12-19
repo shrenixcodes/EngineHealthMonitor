@@ -17,6 +17,17 @@ public sealed record AnalysisOptions
 
     /// <summary>Worker threads for detection. Leaves one core free so the UI stays responsive.</summary>
     public int MaxDegreeOfParallelism { get; init; } = Math.Max(1, Environment.ProcessorCount - 1);
+
+    /// <summary>
+    /// Runs the ML.NET spike detector. It costs about three quarters of the analysis CPU, and on the
+    /// synthetic fleet the z-score and limit detectors already catch every fault it does, so
+    /// low-resource mode turns it off.
+    /// </summary>
+    public bool UseMlNetSpikeDetector { get; init; } = true;
+
+    /// <summary>True on machines with two cores or fewer, or less than 4 GB of memory available to .NET.</summary>
+    public static bool IsLowEndMachine =>
+        Environment.ProcessorCount <= 2 || GC.GetGCMemoryInfo().TotalAvailableMemoryBytes < 4L * 1024 * 1024 * 1024;
 }
 
 public sealed record EngineAnalysis(
@@ -56,12 +67,14 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
         CancellationToken cancellationToken = default)
     {
         // Detection is most of the work, so it gets most of the progress bar.
-        var pipeline = new DetectionPipeline(
-        [
-            new RollingZScoreDetector(Options.ZScoreWindow, Options.ZScoreThreshold),
-            new MlNetSpikeDetector(),
-            new StaticLimitDetector(limits),
-        ]);
+        List<IAnomalyDetector> detectors = [new RollingZScoreDetector(Options.ZScoreWindow, Options.ZScoreThreshold)];
+        if (Options.UseMlNetSpikeDetector)
+        {
+            detectors.Add(new MlNetSpikeDetector());
+        }
+
+        detectors.Add(new StaticLimitDetector(limits));
+        var pipeline = new DetectionPipeline(detectors);
         var detection = pipeline.Run(
             engines,
             new RelayProgress<double>(f => progress?.Report(new AnalysisProgress("Detecting anomalies", f * 0.8))),
