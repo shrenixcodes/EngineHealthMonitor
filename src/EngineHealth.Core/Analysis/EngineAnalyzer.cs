@@ -61,7 +61,7 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
 
         progress?.Report(new AnalysisProgress("Evaluating detectors", 0.8));
         var evaluation = DetectorEvaluator.Evaluate(
-            readings,
+            engines,
             new Dictionary<string, IReadOnlyList<Anomaly>>(detection.ByDetector) { [DetectorEvaluator.CombinedName] = detection.Merged });
 
         var health = new HealthScoreCalculator(limits, Options.RecentWindow);
@@ -70,25 +70,27 @@ public sealed class EngineAnalyzer(SensorLimits limits, RuleSet rules, AnalysisO
         var observationOptions = new ObservationOptions { TrendWindow = Options.RecentWindow };
         var anomaliesByEngine = detection.Merged.GroupBy(a => a.EngineId).ToDictionary(g => g.Key, g => (IReadOnlyList<Anomaly>)g.ToList());
 
-        var results = new List<EngineAnalysis>();
+        // Engines are independent, so score them in parallel; results keep the engine order.
+        var engineList = engines.ToList();
+        var results = new EngineAnalysis[engineList.Count];
         var done = 0;
-        foreach (var (engineId, engineReadings) in engines)
+        Parallel.For(0, engineList.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            var (engineId, engineReadings) = engineList[i];
             var anomalies = anomaliesByEngine.GetValueOrDefault(engineId) ?? [];
             var observations = SensorObservations.Build(engineReadings, anomalies, limits, observationOptions);
             var predictions = predictor.Predict(engineId, engineReadings);
 
-            results.Add(new EngineAnalysis(
+            results[i] = new EngineAnalysis(
                 engineId,
                 engineReadings,
                 anomalies,
                 health.Calculate(engineReadings, anomalies, predictions),
                 ruleEngine.Evaluate(observations),
-                predictions));
+                predictions);
 
-            progress?.Report(new AnalysisProgress("Scoring engines", 0.8 + 0.2 * ++done / engines.Count));
-        }
+            progress?.Report(new AnalysisProgress("Scoring engines", 0.8 + 0.2 * Interlocked.Increment(ref done) / engineList.Count));
+        });
 
         return new AnalysisResult(results, evaluation, limits, Options);
     }

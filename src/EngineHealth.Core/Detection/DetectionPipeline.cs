@@ -20,20 +20,32 @@ public sealed class DetectionPipeline(IReadOnlyList<IAnomalyDetector> detectors)
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        // One job per engine and sensor: the series is built once, shared by every detector, and can be
+        // collected as soon as the job ends. Timestamps are shared by all sensors of an engine.
         var jobs = (
             from engine in engines
+            let times = engine.Value.Select(r => r.Timestamp).ToArray()
             from sensor in Sensors.Monitored
-            from detector in Detectors
-            select (Series: SensorSeries.From(engine.Key, sensor, engine.Value), Detector: detector)).ToList();
+            select (EngineId: engine.Key, Readings: engine.Value, Times: times, Sensor: sensor)).ToList();
 
         var found = Detectors.ToDictionary(d => d.Name, _ => new ConcurrentBag<Anomaly>());
         var done = 0;
 
         Parallel.ForEach(jobs, new ParallelOptions { CancellationToken = cancellationToken }, job =>
         {
-            foreach (var anomaly in job.Detector.Detect(job.Series))
+            var values = new double[job.Readings.Count];
+            for (var i = 0; i < values.Length; i++)
             {
-                found[job.Detector.Name].Add(anomaly);
+                values[i] = job.Readings[i].ValueOf(job.Sensor);
+            }
+
+            var series = new SensorSeries(job.EngineId, job.Sensor, job.Times, values);
+            foreach (var detector in Detectors)
+            {
+                foreach (var anomaly in detector.Detect(series))
+                {
+                    found[detector.Name].Add(anomaly);
+                }
             }
 
             progress?.Report((double)Interlocked.Increment(ref done) / jobs.Count);

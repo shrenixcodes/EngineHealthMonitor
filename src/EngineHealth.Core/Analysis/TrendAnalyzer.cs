@@ -47,8 +47,10 @@ public static class TrendAnalyzer
         var start = end - window;
         var compensateLoad = sensor != Sensor.LoadPercent;
 
-        var points = readings
-            .Where(r => r.Timestamp > start)
+        // Readings are time-ordered, so jump straight to the window instead of scanning the whole log.
+        var first = EngineLog.FirstIndexAfter(readings, start);
+        var points = Enumerable.Range(first, readings.Count - first)
+            .Select(i => readings[i])
             .GroupBy(r => (long)((r.Timestamp - start).Ticks / bucketSize.Ticks))
             .Where(g => g.Count() >= 3)
             .Select(g => (
@@ -112,7 +114,7 @@ public static class TrendAnalyzer
 
         return new Trend(
             sensor, slope, loadCoefficient, rSquared,
-            readings.First(r => r.Timestamp > start).Timestamp, end,
+            readings[first].Timestamp, end,
             meanY, meanX, meanL, points.Min(p => p.Load), points.Max(p => p.Load), points.Count);
     }
 }
