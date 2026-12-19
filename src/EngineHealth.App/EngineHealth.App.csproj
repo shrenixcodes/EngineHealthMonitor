@@ -10,7 +10,16 @@
     <!-- ScottPlot.WinForms pulls in OpenTK/SkiaSharp WinForms packages that only ship
          .NET Framework builds; they work on net8.0-windows, so silence the compat warning. -->
     <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <Version>1.0.0</Version>
+    <Description>Engine sensor anomaly detection, troubleshooting and time-to-critical prediction for diesel gensets.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shipped next to the exe so they can be edited without recompiling... -->
+    <Content Include="..\..\rules\*.json" Link="rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- ...and embedded as a fallback, so the single-file exe still runs if copied on its own. -->
+    <EmbeddedResource Include="..\..\rules\*.json" LogicalName="rules.%(Filename)%(Extension)" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ScottPlot.WinForms" Version="5.1.59" />

@@ -84,3 +84,19 @@ Choices made where the brief was open, with the reasoning, so they can be revisi
   are searched across the whole log, since a glitch days ago still warrants a wiring check.
 - **Load limits** (90% warning) exist only so rules can say "high load" or "normal load".
   Load itself never raises alarms.
+
+## User interface
+
+- **Layout is built in code**, not with Designer files: the whole UI is readable in
+  `MainForm.cs` and diffs stay small.
+- **Config ships twice:** `rules/*.json` is copied next to the exe (edit and press F5 to
+  re-run), and also embedded in the exe as a fallback, so the single-file build still runs
+  if it is copied somewhere on its own.
+- **Charts show Warning+ anomalies by default.** Info-level flags (|z| > 3) are about 5% of
+  minutes and would bury the chart; a checkbox shows them on demand.
+- **Mouse-wheel zoom is off** on charts so the wheel scrolls the stacked chart panel; drag to
+  pan, right-drag to zoom, click to autoscale still work.
+- **The Predictions tab is fleet-wide** (soonest first) because that is the maintenance
+  planning view; the per-engine projection is drawn on the Dashboard charts.
+- **Extras that cost little:** a CSV path on the command line (or dropped on the exe or the
+  window) opens at startup, and File › Re-run analysis (F5) re-reads the rules folder.

@@ -1,16 +1,13 @@
 namespace EngineHealth.App;
 
-static class Program
+internal static class Program
 {
-    /// <summary>
-    ///  The main entry point for the application.
-    /// </summary>
     [STAThread]
-    static void Main()
+    private static void Main(string[] args)
     {
-        // To customize application configuration such as set high DPI settings or default font,
-        // see https://aka.ms/applicationconfiguration.
         ApplicationConfiguration.Initialize();
-        Application.Run(new Form1());
-    }    
+
+        // A CSV path on the command line (or a file dropped on the exe) is opened at startup.
+        Application.Run(new MainForm(args.FirstOrDefault(File.Exists)));
+    }
 }
