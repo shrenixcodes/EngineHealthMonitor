@@ -5,9 +5,20 @@
 # Engine Health Monitor
 
 [![CI](https://github.com/shrenixcodes/EngineHealthMonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/shrenixcodes/EngineHealthMonitor/actions/workflows/ci.yml)
+![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+![Tests: 107 passing](https://img.shields.io/badge/tests-107%20passing-2E9E44)
+![ML.NET](https://img.shields.io/badge/ML.NET-anomaly%20detection-1F4E79)
 
 A Windows desktop app in C#/.NET 8 that turns diesel genset sensor logs into anomaly alerts,
 guided troubleshooting and "time to critical" maintenance forecasts.
+
+**At a glance:** 100% fault detection with 0.0075% false alarms on a 20-fleet benchmark ·
+correct diagnosis on 80 of 80 faulty engines · 1.7 million readings analysed in about 5 s ·
+runs on 2-core, low-RAM PCs.
+
+[Quick start](#run-and-build) · [How it works](#how-it-works) · [Results](#evaluation-results) ·
+[Documentation](#documentation) · [Design decisions](DECISIONS.md)
 
 ![Demo: generating a 5-engine fleet, stepping through the engines, then the Troubleshooting, Predictions and Evaluation tabs](docs/screenshots/demo.gif)
 
@@ -298,3 +309,22 @@ single exe.
 - Trends are linear over 24 h. Degradation that accelerates (as bearing damage does) will
   reach its limit sooner than the projection says.
 - Detection thresholds and rule windows are tuned on the synthetic fleet, not on field data.
+
+## Who this is for
+
+- **Engineers and students** curious how condition monitoring works end to end: data, detection,
+  diagnosis, forecast, and honest evaluation against ground truth.
+- **.NET developers** looking for a worked example of ML.NET time-series detection, ScottPlot
+  charts in WinForms, a UI-free core library with xUnit tests, and tuning a desktop app for
+  low-memory machines.
+- **Anyone who needs realistic genset test data.** The generator writes labelled CSV logs with
+  injected faults from a seed, which you can use with your own tools.
+
+## Feedback and contributing
+
+Issues and pull requests are welcome, whether it is a bug, an idea for a new fault type or rule,
+or real-world experience that would make the generator more realistic. Troubleshooting rules
+live in [`rules/troubleshooting.json`](rules/troubleshooting.json), so new diagnoses can be added
+without touching C#.
+
+If you found this useful or interesting, a star helps other people find it.
