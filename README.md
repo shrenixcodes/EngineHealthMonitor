@@ -244,6 +244,23 @@ limit detectors only. On the 20-fleet evaluation those two already catch every f
 with fewer false alarms, so the main loss is the ML.NET row in the Evaluation tab. How each
 setting was chosen is in [DECISIONS.md](DECISIONS.md#low-resource-tuning).
 
+## Testing
+
+107 xUnit tests cover the Core library (CSV, generator, detectors, evaluation, rules, prediction,
+health score, reporting) and all pass in about 2 s, locally and on GitHub Actions. On top of that
+come the 20-seed accuracy evaluation above, a 1.7M-reading stress run, a simulated low-end run and
+a manual UI checklist. The full inventory is in [docs/TESTING.md](docs/TESTING.md).
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Functional and non-functional requirements, each traced to code and to the test or check that verifies it |
+| [docs/TESTING.md](docs/TESTING.md) | Every unit test and what it checks, accuracy evaluation, stress tests, manual UI checklist, what is not tested |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Test machine, method, speed and memory results, optimisation history, low-end results, how to reproduce |
+| [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) | One-page summary: key results, skills and talking points |
+| [DECISIONS.md](DECISIONS.md) | Design choices and the reasoning behind them |
+
 ## Tech stack
 
 - C# 12 / .NET 8, nullable reference types, warnings as errors
