@@ -1,3 +1,5 @@
+<img src="branding/logo.svg" width="96" height="96" alt="Engine Health Monitor logo">
+
 # Project summary
 
 A portfolio and resume kit for Engine Health Monitor. This is a personal project built on

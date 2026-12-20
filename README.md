@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/branding/logo.svg" width="128" height="128" alt="Engine Health Monitor logo: a gear with a heartbeat line">
+</p>
+
 # Engine Health Monitor
 
 [![CI](https://github.com/shrenixcodes/EngineHealthMonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/shrenixcodes/EngineHealthMonitor/actions/workflows/ci.yml)
@@ -207,6 +211,7 @@ tests/EngineHealth.Core.Tests/  xUnit tests
 data/                           sample logs (7-day and 3-day fleets)
 rules/                          sensor-limits.json, troubleshooting.json
 docs/screenshots/               GIFs and screenshots used in this README
+docs/branding/                  logo (SVG source, PNGs) and the GitHub social preview image
 ```
 
 ## Run and build
