@@ -5,8 +5,10 @@
 A Windows desktop app in C#/.NET 8 that turns diesel genset sensor logs into anomaly alerts,
 guided troubleshooting and "time to critical" maintenance forecasts.
 
-<!-- Demo GIF placeholder: record docs/demo.gif and put ![Demo](docs/demo.gif) here. -->
-![Dashboard showing GEN-04 vibration rising towards its critical limit, with alarms and the trend projection](docs/screenshots/dashboard.png)
+![Demo: generating a 5-engine fleet, stepping through the engines, then the Troubleshooting, Predictions and Evaluation tabs](docs/screenshots/demo.gif)
+
+*Generating a 14-day, 5-engine fleet, analysing it, and walking through each engine and tab (real
+time, about 35 s).*
 
 ## Features
 
@@ -30,9 +32,11 @@ guided troubleshooting and "time to critical" maintenance forecasts.
   small. A low-resource mode, switched on automatically on weak machines, skips the
   CPU-heavy ML.NET detector.
 
-| Troubleshooting | Predictions | Evaluation |
-| --- | --- | --- |
-| ![Troubleshooting tab](docs/screenshots/troubleshooting.png) | ![Predictions tab](docs/screenshots/predictions.png) | ![Evaluation tab](docs/screenshots/evaluation.png) |
+| Dashboard | Troubleshooting |
+| --- | --- |
+| ![Dashboard: scrolling through all eight sensor charts of an engine with falling oil pressure, toggling info-level anomalies, then an engine with an exhaust temperature trend](docs/screenshots/dashboard.gif) | ![Troubleshooting tab: each engine's diagnosis, evidence and recommended checks](docs/screenshots/troubleshooting.gif) |
+| **Predictions** | **Evaluation** |
+| ![Predictions tab](docs/screenshots/predictions.png) | ![Evaluation tab](docs/screenshots/evaluation.png) |
 
 ## How it works
 
@@ -202,7 +206,7 @@ src/EngineHealth.App/           WinForms UI
 tests/EngineHealth.Core.Tests/  xUnit tests
 data/                           sample logs (7-day and 3-day fleets)
 rules/                          sensor-limits.json, troubleshooting.json
-docs/screenshots/               screenshots used in this README
+docs/screenshots/               GIFs and screenshots used in this README
 ```
 
 ## Run and build
@@ -238,6 +242,8 @@ managed-heap limit, which also turns low-resource mode on automatically.
 | Idle, no file | 111 MB · 0.6 s | 67 MB · 0.6 s | 66 MB · 0.3 s |
 | 7-day sample (50k readings) | 174 MB · 2.7 s | 125 MB · 1.8 s | 107 MB · 0.9 s |
 | 20 engines × 60 days (1.7M readings) | 517 MB · 30.2 s | 368 MB · 24.0 s | 372 MB · 5.0 s |
+
+![Turning on low-resource mode from the File menu: the analysis re-runs without the ML.NET detector and the Evaluation tab still shows 100% combined detection](docs/screenshots/low-resource-mode.gif)
 
 CPU is total processor time across all cores. Low-resource mode (File menu) uses the z-score and
 limit detectors only. On the 20-fleet evaluation those two already catch every fault and glitch
