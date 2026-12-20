@@ -11,6 +11,7 @@
          .NET Framework builds; they work on net8.0-windows, so silence the compat warning. -->
     <NoWarn>$(NoWarn);NU1701</NoWarn>
     <Version>1.0.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
 
     <!-- Single-file publish bundles native libraries (SkiaSharp etc.) into the exe too.
          Tuned for low-end PCs, measured on the published exe:
@@ -31,6 +32,7 @@
     <Content Include="..\..\rules\*.json" Link="rules\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- ...and embedded as a fallback, so the single-file exe still runs if copied on its own. -->
     <EmbeddedResource Include="..\..\rules\*.json" LogicalName="rules.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
 
   <ItemGroup>

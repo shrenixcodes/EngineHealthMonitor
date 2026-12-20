@@ -12,6 +12,7 @@ internal sealed class GenerateDataDialog : Form
     public GenerateDataDialog()
     {
         Text = "Generate sample data";
+        Icon = AppIcon.Value ?? Icon;
         Font = Theme.Body;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;

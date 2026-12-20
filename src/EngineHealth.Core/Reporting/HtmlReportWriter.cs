@@ -39,7 +39,7 @@ public static class HtmlReportWriter
             </head>
             <body>
             <header>
-              <h1>Engine health report</h1>
+              <h1>{LogoSvg}Engine health report</h1>
               <p class="meta">Source <strong>{E(sourceName)}</strong> · {result.Engines.Count} engines · {readings.ToString("N0", Invariant)} readings ·
               {span}generated {D(generatedAt)}</p>
             </header>
@@ -233,10 +233,15 @@ public static class HtmlReportWriter
 
     private static string D(DateTime value) => value.ToString("yyyy-MM-dd HH:mm", Invariant);
 
+    /// <summary>The app logo as inline SVG, so the report stays a single self-contained file.</summary>
+    private const string LogoSvg = """
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="44" height="44" aria-hidden="true" focusable="false"><defs><linearGradient id="ehm-logo-bg" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="248"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EEF2F6"/></linearGradient></defs><rect x="8" y="8" width="240" height="240" rx="52" fill="url(#ehm-logo-bg)" stroke="#D5DCE4" stroke-width="4"/><path d="M 200.02 111.00 L 221.10 115.00 L 221.10 141.00 L 200.02 145.00 L 190.95 166.91 L 203.02 184.64 L 184.64 203.02 L 166.91 190.95 L 145.00 200.02 L 141.00 221.10 L 115.00 221.10 L 111.00 200.02 L 89.09 190.95 L 71.36 203.02 L 52.98 184.64 L 65.05 166.91 L 55.98 145.00 L 34.90 141.00 L 34.90 115.00 L 55.98 111.00 L 65.05 89.09 L 52.98 71.36 L 71.36 52.98 L 89.09 65.05 L 111.00 55.98 L 115.00 34.90 L 141.00 34.90 L 145.00 55.98 L 166.91 65.05 L 184.64 52.98 L 203.02 71.36 L 190.95 89.09 Z" fill="#1F4E79"/><circle cx="128" cy="128" r="56" fill="url(#ehm-logo-bg)"/><polyline points="30,128 84,128 102,92 126,170 148,104 162,128 226,128" fill="none" stroke="url(#ehm-logo-bg)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/><polyline points="30,128 84,128 102,92 126,170 148,104 162,128 226,128" fill="none" stroke="#2E9E44" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        """;
+
     private const string Css = """
         body { font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #212529; background: #f8f9fb; margin: 0; padding: 24px; }
         header, section { max-width: 1100px; margin: 0 auto 20px; background: #fff; border: 1px solid #dee2e8; border-radius: 8px; padding: 20px 24px; }
-        h1 { margin: 0 0 4px; font-size: 26px; } h2 { margin: 0 0 8px; font-size: 20px; } h3 { margin: 20px 0 8px; font-size: 16px; }
+        h1 { margin: 0 0 4px; font-size: 26px; display: flex; align-items: center; gap: 12px; } h2 { margin: 0 0 8px; font-size: 20px; } h3 { margin: 20px 0 8px; font-size: 16px; }
         h4 { margin: 0 0 6px; font-size: 15px; }
         .meta, .muted { color: #6c757d; } .meta { margin: 0; }
         table { width: 100%; border-collapse: collapse; font-size: 14px; }

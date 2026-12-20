@@ -96,6 +96,7 @@ internal sealed class MainForm : Form
     public MainForm(string? startupFile = null)
     {
         Text = AppName;
+        Icon = AppIcon.Value ?? Icon;
         Font = Theme.Body;
         BackColor = Theme.Background;
         AutoScaleMode = AutoScaleMode.Dpi;

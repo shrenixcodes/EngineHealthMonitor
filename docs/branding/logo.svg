@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Engine Health Monitor</title>
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="248">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEF2F6"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)" stroke="#D5DCE4" stroke-width="4"/>
+  <path d="M 200.02 111.00 L 221.10 115.00 L 221.10 141.00 L 200.02 145.00 L 190.95 166.91 L 203.02 184.64 L 184.64 203.02 L 166.91 190.95 L 145.00 200.02 L 141.00 221.10 L 115.00 221.10 L 111.00 200.02 L 89.09 190.95 L 71.36 203.02 L 52.98 184.64 L 65.05 166.91 L 55.98 145.00 L 34.90 141.00 L 34.90 115.00 L 55.98 111.00 L 65.05 89.09 L 52.98 71.36 L 71.36 52.98 L 89.09 65.05 L 111.00 55.98 L 115.00 34.90 L 141.00 34.90 L 145.00 55.98 L 166.91 65.05 L 184.64 52.98 L 203.02 71.36 L 190.95 89.09 Z" fill="#1F4E79"/>
+  <circle cx="128" cy="128" r="56" fill="url(#bg)"/>
+  <polyline points="30,128 84,128 102,92 126,170 148,104 162,128 226,128" fill="none" stroke="url(#bg)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="30,128 84,128 102,92 126,170 148,104 162,128 226,128" fill="none" stroke="#2E9E44" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

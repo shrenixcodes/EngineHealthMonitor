@@ -26,6 +26,7 @@ public class ReportingTests
         Assert.DoesNotContain("<script", html);
         Assert.DoesNotContain("<link", html);
         Assert.DoesNotContain("src=\"http", html);
+        Assert.Contains("<svg", html); // logo is inline, not a linked image
         Assert.Contains("sample &lt;fleet&gt;.csv", html);
         Assert.Contains("Fleet summary", html);
         Assert.Contains("Detector evaluation", html);
