@@ -77,6 +77,8 @@ much this laptop varies, so no speed regression is claimed or ruled out from the
 
 ## Low-end results
 
+![Turning on low-resource mode: the analysis re-runs without ML.NET and combined detection stays at 100%](screenshots/low-resource-mode.gif)
+
 Published exe, measured as described above.
 
 | Scenario | Before tuning | Normal mode | Low-end, low-resource mode |

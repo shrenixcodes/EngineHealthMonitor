@@ -259,22 +259,23 @@ checks a smaller version of this in the unit suite.
 ## Manual UI checks
 
 The WinForms layer has no automated tests. These checks were done by launching the app and
-looking at the result (with screenshots, several of which are in `docs/screenshots/`).
+looking at the result. Where a check was recorded, the Evidence column links the GIF or screenshot
+in `docs/screenshots/`.
 
-| Check | Result |
-| --- | --- |
-| Dashboard shows one chart per sensor with anomaly markers, limit lines and the dashed trend projection | Pass |
-| Troubleshooting tab lists the diagnosis, evidence and ordered checks | Pass |
-| Predictions tab shows hours to critical with confidence | Pass |
-| Evaluation tab shows the per-detector table | Pass |
-| Generate-data dialog creates a fleet and loads it | Pass |
-| A bad CSV shows an error dialog that names the line number | Pass |
-| The info-marker toggle shows and hides Info-level anomalies | Pass |
-| Low-resource mode shows its status text and skips the ML.NET row | Pass |
-| The published single-file exe runs on its own using its embedded rules | Pass |
-| Drag and drop of a CSV file onto the window opens it | Not run by hand. The drop handler calls the same load method as File > Open, which was checked |
-| HTML report export opens and is self-contained | Pass |
-| `anomalies.csv` export opens with the expected columns | Pass |
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Dashboard shows one chart per sensor with anomaly markers, limit lines and the dashed trend projection | Pass | [dashboard.gif](screenshots/dashboard.gif) |
+| Troubleshooting tab lists the diagnosis, evidence and ordered checks | Pass | [troubleshooting.gif](screenshots/troubleshooting.gif) |
+| Predictions tab shows hours to critical with confidence | Pass | [predictions.png](screenshots/predictions.png) |
+| Evaluation tab shows the per-detector table | Pass | [evaluation.png](screenshots/evaluation.png) |
+| Generate-data dialog creates a fleet and loads it | Pass | [demo.gif](screenshots/demo.gif) |
+| A bad CSV shows an error dialog that names the line number | Pass | |
+| The info-marker toggle shows and hides Info-level anomalies | Pass | [dashboard.gif](screenshots/dashboard.gif) |
+| Low-resource mode shows its status text and skips the ML.NET row | Pass | [low-resource-mode.gif](screenshots/low-resource-mode.gif) |
+| The published single-file exe runs on its own using its embedded rules | Pass | |
+| Drag and drop of a CSV file onto the window opens it | Not run by hand. The drop handler calls the same load method as File > Open, which was checked | |
+| HTML report export opens and is self-contained | Pass | |
+| `anomalies.csv` export opens with the expected columns | Pass | |
 
 ## What is not tested
 

@@ -3,6 +3,11 @@
 A portfolio and resume kit for Engine Health Monitor. This is a personal project built on
 synthetic data. It has not been used on real engines.
 
+![Demo: generating a fleet, stepping through the engines and tabs](screenshots/demo.gif)
+
+More recordings: [dashboard](screenshots/dashboard.gif), [troubleshooting](screenshots/troubleshooting.gif),
+[low-resource mode](screenshots/low-resource-mode.gif).
+
 ## One-line description
 
 A C#/.NET 8 desktop app that reads diesel genset sensor logs and produces anomaly alerts,
